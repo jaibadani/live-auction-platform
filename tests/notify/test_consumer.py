@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from uuid import uuid4
 
 import pytest
@@ -114,3 +115,47 @@ def test_replaying_dead_letters(topic):
     assert replay_dead_letters("group", topic, handler) == 1
     assert handler.done == [3, 1, 2]
     assert replay_dead_letters("group", topic, handler) == 0
+
+
+def test_consumers_that_join_and_leave_under_load():
+    """Autoscaling does this all the time. Saving a position can fail meanwhile, which must not
+    end the consumer: it goes on, and at worst an event is handled twice."""
+    topic = f"events-{uuid4().hex[:8]}"
+    kafka.ensure_topics(topic)
+    seen, failures, running = [], [], []
+
+    def handle(event):
+        time.sleep(0.01)
+        seen.append(event.data["n"])
+
+    def consume(consumer, stop):
+        try:
+            consumer.run(stop)
+        except Exception as exc:
+            failures.append(exc)
+
+    def join():
+        stop = threading.Event()
+        consumer = EventConsumer("scaling", topic, handle)
+        thread = threading.Thread(target=consume, args=(consumer, stop))
+        thread.start()
+        running.append((stop, thread))
+
+    producer = Producer(kafka.config())
+    join()
+    for n in range(3000):
+        event = {"event_id": str(n), "type": "T", "occurred_at": "", "data": {"n": n}}
+        producer.produce(kafka.name(topic), json.dumps(event), str(n % 60))
+    producer.flush(10)
+    for n in range(8):
+        time.sleep(0.4)
+        join()
+        if n > 4:
+            running[n - 5][0].set()
+    eventually(lambda: failures or len(set(seen)) == 3000, 50)
+    for stop, _ in running:
+        stop.set()
+    for _, thread in running:
+        thread.join(20)
+    assert not failures
+    assert set(seen) == set(range(3000))

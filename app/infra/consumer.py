@@ -14,16 +14,22 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from confluent_kafka import Consumer, KafkaException, Message, Producer
+from confluent_kafka import Consumer, KafkaError, KafkaException, Message, Producer
+from opentelemetry.trace import SpanKind
 from sqlalchemy.exc import InterfaceError, OperationalError
 
-from app.infra import kafka
+from app.infra import health, kafka, metrics, telemetry
 
 log = logging.getLogger(__name__)
 
 # Not the fault of the event. Dead-lettering everything during an outage would only turn one
 # problem into two, so the worker stops instead and starts again from the last offset.
 OUTAGES = (OperationalError, InterfaceError)
+_MOVING = {
+    KafkaError.REBALANCE_IN_PROGRESS,
+    KafkaError.ILLEGAL_GENERATION,
+    KafkaError.UNKNOWN_MEMBER_ID,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +66,7 @@ class EventConsumer:
     def run(self, stop: threading.Event) -> None:
         try:
             while not stop.is_set():
+                health.beat("consumer")
                 self.poll(stop, 0.5)
         finally:
             self._consumer.close()
@@ -75,8 +82,19 @@ class EventConsumer:
             log.warning("kafka: %s", message.error())
             return False
         if self._process(message, stop):
-            self._consumer.commit(message, asynchronous=False)
+            self._save(message)
         return True
+
+    def _save(self, message: Message) -> None:
+        try:
+            self._consumer.commit(message, asynchronous=False)
+        except KafkaException as exc:
+            if exc.args[0].code() not in _MOVING:
+                raise
+            # Another consumer joined or left, and the partitions are being shared out again.
+            # The next saved position covers this one too. If the partition is gone, its new
+            # owner handles this event once more.
+            log.info("position not saved: %s", exc)
 
     def _process(self, message: Message, stop: threading.Event) -> bool:
         """Returns False if we were told to stop first. The event is then read again later."""
@@ -87,7 +105,11 @@ class EventConsumer:
             return True
         for attempt in range(1, self._attempts + 1):
             try:
-                self._handle(event)
+                with telemetry.step(
+                    f"{self._group} {event.type}", kafka.headers(message), SpanKind.CONSUMER
+                ):
+                    self._handle(event)
+                self._count("handled")
                 return True
             except Exception as exc:
                 log.warning("%s %s, attempt %s: %r", event.type, event.event_id, attempt, exc)
@@ -96,9 +118,13 @@ class EventConsumer:
                         raise
                     self._bury(message, exc, attempt)
                     return True
+                self._count("retried")
             if stop.wait(self._pause * 2 ** (attempt - 1)):
                 return False
         raise AssertionError("unreachable")
+
+    def _count(self, outcome: str) -> None:
+        metrics.EVENTS.labels(self._group, outcome).inc()
 
     def _bury(self, message: Message, exc: Exception, attempts: int) -> None:
         reason = {
@@ -113,6 +139,7 @@ class EventConsumer:
         # The offset may only be committed once the copy is safe.
         if self._producer.flush(30):
             raise RuntimeError("could not write to the dead-letter topic")
+        self._count("dead_lettered")
         log.error("moved %s to %s", reason["dlq.source"], self._dead_letters)
 
 

@@ -1,0 +1,103 @@
+{
+  "settings": {
+    "AUCTIONS": 20,
+    "WATCHERS": 2000,
+    "BIDS": 40,
+    "READS": 50,
+    "SECONDS": 180
+  },
+  "metrics": {
+    "bid_latency": {
+      "avg": 23.1337399283677,
+      "med": 15.939843,
+      "p(95)": 61.58838115,
+      "p(99)": 118.84566888999998,
+      "max": 299.759539,
+      "min": 6.524963,
+      "thresholds": {
+        "p(99)<200": {
+          "ok": true
+        }
+      }
+    },
+    "bids_accepted": {
+      "count": 6588,
+      "rate": 31.128892081438828
+    },
+    "bids_too_low": {
+      "count": 6730,
+      "rate": 31.799854843364194
+    },
+    "bids_rate_limited": null,
+    "bids_failed": {
+      "rate": 0,
+      "passes": 0,
+      "fails": 13318,
+      "thresholds": {
+        "rate<0.001": {
+          "ok": true
+        }
+      }
+    },
+    "read_latency": {
+      "min": 2.370996,
+      "avg": 10.170893598957681,
+      "med": 6.712971,
+      "p(95)": 26.49405,
+      "p(99)": 78.9482675,
+      "max": 201.535619
+    },
+    "reads_failed": {
+      "rate": 0,
+      "passes": 0,
+      "fails": 8251,
+      "thresholds": {
+        "rate<0.001": {
+          "ok": true
+        }
+      }
+    },
+    "broadcast_delay": {
+      "max": 250.4248046875,
+      "min": -0.325439453125,
+      "avg": 13.822435808497774,
+      "med": 5.453857421875,
+      "p(95)": 68.11474609375,
+      "p(99)": 87.97216796875,
+      "thresholds": {
+        "p(99)<1000": {
+          "ok": true
+        }
+      }
+    },
+    "live_updates": {
+      "count": 619301,
+      "rate": 2926.2528832615585
+    },
+    "watchers_saw_close": {
+      "count": 2000,
+      "rate": 9.450179745427695,
+      "thresholds": {
+        "count==2000": {
+          "ok": true
+        }
+      }
+    },
+    "watchers_lost": {
+      "count": 0,
+      "rate": 0,
+      "thresholds": {
+        "count==0": {
+          "ok": true
+        }
+      }
+    },
+    "dropped_iterations": null
+  },
+  "database": {
+    "auctions": 20,
+    "accepted_bids": 6588,
+    "sales_with_money_held": 20,
+    "events_not_published": 0
+  }
+}

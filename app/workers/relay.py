@@ -20,14 +20,17 @@ publish that was aborted leaves records in the log, and Kafka hides them from su
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import timedelta
 
 from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
+from opentelemetry.trace import SpanKind
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.events import AUCTION_EVENTS, CATALOG_EVENTS
-from app.infra import kafka
+from app.infra import health, kafka, metrics, telemetry
+from app.infra.clock import utcnow
 from app.infra.db import get_engine, get_sessionmaker
 from app.infra.models import OutboxEvent, outbox_batch
 from app.workers import runtime
@@ -84,6 +87,7 @@ class OutboxRelay:
         if claimed:
             self._publish(batch)
             self._mark(batch)
+            metrics.PUBLISHED.inc(claimed)
         return claimed
 
     def has_work(self) -> bool:
@@ -140,6 +144,11 @@ class OutboxRelay:
             raise
 
     def _send(self, event: OutboxEvent) -> None:
+        parent = {"traceparent": event.trace} if event.trace else {}
+        with telemetry.step(f"publish {event.type}", parent, SpanKind.PRODUCER):
+            self._produce(event, telemetry.current())
+
+    def _produce(self, event: OutboxEvent, trace: dict[str, str]) -> None:
         value = kafka.encode(
             {
                 "event_id": str(event.event_id),
@@ -148,10 +157,10 @@ class OutboxRelay:
                 "data": event.payload,
             }
         )
-        topic = kafka.name(event.topic)
+        topic, headers = kafka.name(event.topic), {"type": event.type} | trace
         while True:
             try:
-                self._producer.produce(topic, value, event.key, headers={"type": event.type})
+                self._producer.produce(topic, value, event.key, headers=headers)
                 break
             except BufferError:
                 self._producer.poll(0.1)  # the local queue is full; let it drain
@@ -178,13 +187,34 @@ class OutboxRelay:
             session.commit()
 
 
+def waiting(session: Session) -> int:
+    return session.scalar(select(func.count()).where(OutboxEvent.published_at.is_(None)))
+
+
+def oldest_seconds(session: Session) -> float:
+    waiting = OutboxEvent.published_at.is_(None)
+    oldest = session.scalar(
+        select(OutboxEvent.created_at).where(waiting).order_by(OutboxEvent.id).limit(1)
+    )
+    return max(0.0, (utcnow() - oldest).total_seconds()) if oldest else 0.0
+
+
+def _measure(query: Callable[[Session], float]) -> float:
+    with get_sessionmaker()() as session:
+        return query(session)
+
+
 def run(stop: threading.Event, poll_seconds: float = 0.05) -> None:
     kafka.ensure_topics(AUCTION_EVENTS, CATALOG_EVENTS)
+    # The standby measures too, so the backlog stays visible when the active relay hangs.
+    metrics.measure(metrics.OUTBOX_WAITING, lambda: _measure(waiting))
+    metrics.measure(metrics.OUTBOX_AGE, lambda: _measure(oldest_seconds))
     # A standby waits here until the active relay's connection ends.
     with get_engine().connect() as connection:
         locked = text("SELECT pg_try_advisory_lock(:id)")
         while not connection.scalar(locked, {"id": _LOCK_ID}):
             connection.rollback()
+            health.beat()
             if stop.wait(1):
                 return
         connection.commit()  # the lock belongs to the connection, not to the transaction
@@ -192,6 +222,7 @@ def run(stop: threading.Event, poll_seconds: float = 0.05) -> None:
         log.info("ready")
         next_purge = time.monotonic()
         while not stop.is_set():
+            health.beat()
             if not relay.has_work() or not relay.run_once():
                 stop.wait(poll_seconds)
             if time.monotonic() >= next_purge:

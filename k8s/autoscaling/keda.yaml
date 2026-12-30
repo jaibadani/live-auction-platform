@@ -1,0 +1,49 @@
+# KEDA reads the consumer lag from Kafka and drives a HorizontalPodAutoscaler with it.
+# Install KEDA first: https://keda.sh/docs/latest/deploy/
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: sequencer, namespace: auction }
+spec:
+  scaleTargetRef: { name: sequencer }
+  pollingInterval: 5
+  minReplicaCount: 2
+  maxReplicaCount: 12 # more than the 12 partitions would have nothing to do
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }
+        # Every change moves partitions, which pauses bids for a moment. Shrink slowly.
+        scaleDown: { stabilizationWindowSeconds: 300 }
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: kafka.auction.svc:9092
+        consumerGroup: sequencer
+        topic: bid-commands
+        # One pod for this many waiting messages.
+        lagThreshold: "50"
+        offsetResetPolicy: earliest
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: { name: notifier, namespace: auction }
+spec:
+  scaleTargetRef: { name: notifier }
+  pollingInterval: 5
+  minReplicaCount: 1
+  maxReplicaCount: 12 # more than the 12 partitions would have nothing to do
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }
+        # Every change moves partitions, which pauses bids for a moment. Shrink slowly.
+        scaleDown: { stabilizationWindowSeconds: 300 }
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: kafka.auction.svc:9092
+        consumerGroup: notifier
+        topic: auction-events
+        # One pod for this many waiting messages.
+        lagThreshold: "500"
+        offsetResetPolicy: earliest

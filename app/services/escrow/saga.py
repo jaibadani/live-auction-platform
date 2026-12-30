@@ -10,12 +10,13 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.auction import AuctionStatus
 from app.domain.saga import FINAL, PAYMENT_STEPS, SagaState, Signal, advance
+from app.infra import metrics
 from app.infra.clock import Clock
 from app.infra.models import EscrowSaga, Role
 from app.infra.security import Principal
@@ -112,6 +113,19 @@ def dispute(
     return saga
 
 
+def count_stuck(session: Session, now: datetime) -> float:
+    """Sales that somebody has to look at."""
+    return session.scalar(select(func.count()).where(EscrowSaga.needs_attention))
+
+
+def overdue_seconds(session: Session, now: datetime) -> float:
+    """How long ago the oldest step that is still to be done was due."""
+    oldest = session.scalar(
+        select(func.min(EscrowSaga.due_at)).where(EscrowSaga.state.not_in(FINAL))
+    )
+    return max(0.0, (now - oldest).total_seconds()) if oldest else 0.0
+
+
 class EscrowRunner:
     """Does the payments. Any number of runners may work side by side."""
 
@@ -135,6 +149,8 @@ class EscrowRunner:
             signal, error = self._pay(state, payment)
         else:
             signal, error = None, None  # a deadline has passed
+        if state in PAYMENT_STEPS:
+            metrics.ESCROW_STEPS.labels(state.value, signal.value if signal else "unknown").inc()
         self._save(payment.auction_id, version, signal, error)
         return True
 
@@ -193,6 +209,8 @@ class EscrowRunner:
             else:
                 self._retry_later(session, saga, now, error)
             session.commit()
+            if saga.state in FINAL:
+                metrics.ESCROW_FINISHED.labels(saga.state.value).inc()
 
     def _deadline(self, session: Session, saga: EscrowSaga, now: datetime) -> None:
         if auctions.get_auction(session, saga.auction_id).status is AuctionStatus.PAID:

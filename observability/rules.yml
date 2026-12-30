@@ -1,0 +1,95 @@
+# The goals are explained in docs/slo.md, and what to do about an alert in docs/runbook.md.
+groups:
+  - name: slo
+    rules:
+      # Share of answered bids that took more than 200 ms.
+      - record: auction:bids_slow:ratio_rate5m
+        expr: |
+          1 - sum(rate(auction_bid_duration_seconds_bucket{outcome=~"accepted|rejected", le="0.2"}[5m]))
+            / sum(rate(auction_bid_duration_seconds_count{outcome=~"accepted|rejected"}[5m]))
+      - record: auction:bids_slow:ratio_rate1h
+        expr: |
+          1 - sum(rate(auction_bid_duration_seconds_bucket{outcome=~"accepted|rejected", le="0.2"}[1h]))
+            / sum(rate(auction_bid_duration_seconds_count{outcome=~"accepted|rejected"}[1h]))
+      # Share of bids that got no real answer.
+      - record: auction:bids_failed:ratio_rate5m
+        expr: |
+          (sum(rate(auction_bid_duration_seconds_count{outcome=~"overloaded|unknown|failed"}[5m])) or vector(0))
+            / sum(rate(auction_bid_duration_seconds_count[5m]))
+      - record: auction:bids_failed:ratio_rate1h
+        expr: |
+          (sum(rate(auction_bid_duration_seconds_count{outcome=~"overloaded|unknown|failed"}[1h])) or vector(0))
+            / sum(rate(auction_bid_duration_seconds_count[1h]))
+      - record: auction:escrow_failed:ratio_rate1h
+        expr: |
+          (sum(rate(auction_escrow_steps_total{outcome="unknown"}[1h])) or vector(0))
+            / sum(rate(auction_escrow_steps_total[1h]))
+
+      # 14.4 times the allowed rate uses up 2% of a 30-day budget in one hour. The short window
+      # ends the alert soon after the problem is over.
+      - alert: BidsTooSlow
+        expr: auction:bids_slow:ratio_rate1h > 14.4 * 0.01 and auction:bids_slow:ratio_rate5m > 14.4 * 0.01
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of bids took more than 200 ms in the last hour"
+          runbook: docs/runbook.md#bids-are-slow-or-refused
+      - alert: BidsFailing
+        expr: auction:bids_failed:ratio_rate1h > 14.4 * 0.001 and auction:bids_failed:ratio_rate5m > 14.4 * 0.001
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of bids got no real answer in the last hour"
+          runbook: docs/runbook.md#bids-are-slow-or-refused
+
+  - name: causes
+    rules:
+      - alert: SequencerDown
+        expr: |
+          sum(kafka_consumergroup_lag{consumergroup="sequencer"}) > 0
+            unless on() (sum(kafka_consumergroup_members{consumergroup="sequencer"}) > 0)
+        for: 30s
+        labels: { severity: page }
+        annotations:
+          summary: Bids are waiting and no sequencer reads them
+          runbook: docs/runbook.md#the-sequencer-is-down
+      - alert: KafkaLagGrowing
+        expr: |
+          sum by (consumergroup) (kafka_consumergroup_lag) > 1000
+            and sum by (consumergroup) (deriv(kafka_consumergroup_lag[5m])) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.consumergroup }} is falling behind: {{ $value }} events are waiting"
+          runbook: docs/runbook.md#kafka-lag-is-growing
+      - alert: OutboxNotPublished
+        expr: max(auction_outbox_oldest_seconds) > 60
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: The oldest event has waited {{ $value | humanizeDuration }} for the relay
+          runbook: docs/runbook.md#events-do-not-reach-kafka
+      - alert: EscrowNeedsAttention
+        expr: max(auction_escrow_needs_attention) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $value }} sales have money that cannot be moved"
+          runbook: docs/runbook.md#an-escrow-is-stuck
+      - alert: EscrowNotRunning
+        expr: max(auction_escrow_overdue_seconds) > 300
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: An escrow step is {{ $value | humanizeDuration }} late
+          runbook: docs/runbook.md#an-escrow-is-stuck
+      - alert: DeadLetters
+        expr: sum by (group) (increase(auction_events_total{outcome="dead_lettered"}[15m])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.group }} gave up on {{ $value | humanize }} events"
+          runbook: docs/runbook.md#dead-letters
+      - alert: ProcessDown
+        expr: up{job="auction"} == 0
+        for: 1m
+        labels: { severity: ticket }
+        annotations:
+          summary: "{{ $labels.instance }} does not answer"
+          runbook: docs/runbook.md

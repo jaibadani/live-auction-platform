@@ -1,0 +1,32 @@
+# Brings the database up to date. Run it before a new version of the workloads.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate-1-0-0
+  namespace: auction
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: migrate, app.kubernetes.io/part-of: auction }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: auction-api:1.0.0
+          command: [alembic, upgrade, head]
+          envFrom:
+            - configMapRef: { name: auction }
+            - secretRef: { name: auction }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

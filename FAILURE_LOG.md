@@ -298,3 +298,56 @@ it with `python -m app.workers.escrow --replay-dead-letters`.
   the first strategy that had been used.
 - **Cause:** the function that picks the strategy cached its answer under "no name given".
 - **Fix:** the cache now uses the name of the strategy. The tests pass with all three.
+
+## Tier 6
+
+### 6.1 Every bid waited for company
+
+- **Symptom:** the new dashboard showed a median of 58 ms for a bid. The trace showed that almost
+  all of it passed before the sequencer began.
+- **Cause:** the sequencer asked Kafka for "up to 100 bids within 50 ms". The client library waits
+  the full 50 ms unless it gets all 100, so a single bid always waited. The tests of Tier 5 only
+  checked that the answers were right.
+- **Fix:** wait for one bid, then take whatever else is there. The median fell to 13 ms.
+- **Lesson:** measure each step from the start. Nothing was wrong enough to fail a test, and the first
+  dashboard showed it at once.
+
+### 6.2 Growing made the alert service crash
+
+- **Symptom:** in a flood on a real Kubernetes cluster, the notifier grew from 1 to 6 pods as it
+  should, but the pods restarted up to three times.
+- **Interleaving:**
+
+  | Notifier A | Kafka | Notifier B |
+  | --- | --- | --- |
+  | handles an event | | starts and joins the group |
+  | | shares the partitions out again | |
+  | saves its position under the old arrangement | | |
+  | gets `ILLEGAL_GENERATION` and ends | | |
+  | | shares out again, because A is gone | gets the same error |
+
+  So growing under load, which is when it happens, caused more of the same.
+- **Fix:** this error is expected while the group changes. The consumer logs it and goes on. A new
+  test lets consumers join and leave under load. It failed three times out of three before the fix.
+- **Damage:** none to the data, since handling an event twice was already safe. Alerts were late.
+- **Lesson:** scale a system under load before trusting that it scales. One consumer never shows this.
+
+### 6.3 A hundred watchers never saw the end
+
+- **Symptom:** in a trial of the final load test, 100 of 2,000 watchers waited in vain for the
+  status `closed`.
+- **Cause:** a mistake in the test. Watchers get the newest state, not each one. On one auction the
+  payment was so quick that the newest state was already `paid`.
+- **Fix:** the test, and the description for people who write a client, now say that every status
+  other than `live` and `extended` means that the auction is over.
+- **Lesson:** a client that waits for one exact state will miss it when only the newest state is sent.
+
+### 6.4 The lag that never went to zero
+
+- **Symptom:** after a load test, the notifier and the escrow worker showed a lag of 12 forever,
+  although they had handled everything.
+- **Cause:** the relay writes in transactions, and Kafka puts an invisible end mark after each. The
+  mark counts as one message on each of the 12 partitions, and no consumer ever reads it.
+- **Fix:** none needed in the code. The threshold for scaling is far above that, and the dashboard
+  and the runbook explain it. Scaling to zero by lag would not work for these two.
+- **Lesson:** know what a healthy value looks like before setting an alert on it.
