@@ -1,0 +1,47 @@
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.infra.models import Role, User, Wallet
+from app.infra.security import create_token, hash_password, verify_password
+from app.services.errors import Conflict, InvalidCredentials, NotFound
+
+
+def register(session: Session, email: str, password: str, role: Role) -> User:
+    user = User(email=email.lower(), password_hash=hash_password(password), role=role)
+    session.add(user)
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        raise Conflict("email is already registered") from exc
+    session.add(Wallet(user_id=user.id))
+    session.commit()
+    return user
+
+
+def login(session: Session, email: str, password: str) -> str:
+    user = session.scalar(select(User).where(User.email == email.lower()))
+    if not verify_password(password, user.password_hash if user else None):
+        raise InvalidCredentials
+    return create_token(user.id, user.role)
+
+
+def balance(session: Session, user_id: int) -> int:
+    found = session.scalar(select(Wallet.balance).where(Wallet.user_id == user_id))
+    if found is None:
+        raise NotFound("wallet")
+    return found
+
+
+def credit(session: Session, user_id: int, amount: int) -> int:
+    """Add money. The arithmetic happens in SQL so two credits cannot overwrite each other."""
+    new_balance = session.scalar(
+        update(Wallet)
+        .where(Wallet.user_id == user_id)
+        .values(balance=Wallet.balance + amount)
+        .returning(Wallet.balance)
+    )
+    if new_balance is None:
+        raise NotFound("wallet")
+    session.commit()
+    return new_balance
