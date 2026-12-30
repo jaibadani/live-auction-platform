@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import JSONResponse
 
-from app.api.deps import Buyer, Db, Now, Seller
+from app.api.deps import Db, LimitedBuyer, Now, Seller
 from app.api.errors import error_body, status_for
 from app.api.schemas import (
     AuctionIn,
@@ -66,7 +66,7 @@ def cancel(auction_id: int, user: Seller, db: Db) -> AuctionOut:
 def bid(
     auction_id: int,
     body: BidIn,
-    user: Buyer,
+    user: LimitedBuyer,
     db: Db,
     now: Now,
     idempotency_key: IdempotencyKey = None,
@@ -86,7 +86,7 @@ def bid(
 def proxy_bid(
     auction_id: int,
     body: ProxyIn,
-    user: Buyer,
+    user: LimitedBuyer,
     db: Db,
     now: Now,
     idempotency_key: IdempotencyKey = None,

@@ -10,6 +10,9 @@ os.environ["DATABASE_URL"] = TEST_URL
 os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["JWT_SECRET"] = "test-secret-that-is-at-least-32-bytes-long"
 
+# High enough to stay out of the way. The rate limit tests set their own values.
+os.environ["BID_USER_BURST"] = os.environ["BID_IP_BURST"] = "100000"
+
 from datetime import UTC, datetime, timedelta  # noqa: E402
 from itertools import count  # noqa: E402
 

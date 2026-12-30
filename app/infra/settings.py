@@ -10,6 +10,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://auction:auction@localhost:5432/auction"
     redis_url: str = "redis://localhost:6379/0"
     item_cache_ttl_seconds: int = Field(default=60, ge=10)
+    # Token buckets for bidding: burst size and tokens per second.
+    bid_user_burst: int = Field(default=10, ge=1)
+    bid_user_per_second: float = Field(default=5, gt=0)
+    bid_ip_burst: int = Field(default=100, ge=1)
+    bid_ip_per_second: float = Field(default=50, gt=0)
     # No default: a guessable signing key would let anyone mint an admin token.
     jwt_secret: str = Field(min_length=32)
     jwt_ttl_minutes: int = 60

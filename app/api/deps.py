@@ -1,7 +1,8 @@
+import math
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -9,6 +10,7 @@ from app.infra.cache import Cache
 from app.infra.clock import Clock, get_clock
 from app.infra.db import get_session
 from app.infra.models import Role
+from app.infra.ratelimit import Bucket, RateLimiter
 from app.infra.redis import get_redis
 from app.infra.security import Principal, read_token
 from app.infra.settings import get_settings
@@ -55,3 +57,27 @@ AnyUser = Annotated[Principal, Depends(current_user)]
 Buyer = Annotated[Principal, Depends(require(Role.BUYER))]
 Seller = Annotated[Principal, Depends(require(Role.SELLER, Role.ADMIN))]
 Admin = Annotated[Principal, Depends(require(Role.ADMIN))]
+
+
+def _limited_buyer(user: Buyer, request: Request) -> Principal:
+    """A buyer who is within the bidding limits.
+
+    The address is that of the direct peer. Behind a load balancer, start uvicorn with
+    --forwarded-allow-ips so that it reads X-Forwarded-For from that balancer only.
+    """
+    settings = get_settings()
+    address = request.client.host if request.client else "unknown"
+    wait_ms = RateLimiter(get_redis()).wait_ms(
+        Bucket(f"rl:user:{user.user_id}", settings.bid_user_burst, settings.bid_user_per_second),
+        Bucket(f"rl:ip:{address}", settings.bid_ip_burst, settings.bid_ip_per_second),
+    )
+    if wait_ms:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "too many bids; slow down",
+            headers={"Retry-After": str(math.ceil(wait_ms / 1000))},
+        )
+    return user
+
+
+LimitedBuyer = Annotated[Principal, Depends(_limited_buyer)]
