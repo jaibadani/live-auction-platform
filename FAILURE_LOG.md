@@ -19,3 +19,23 @@ Each entry has: **Symptom**, **Cause**, **Fix**, **Lesson**.
 - **Lesson:** 300 seeded random auctions passed with this bug in place, because amounts still
   increased and no limit was exceeded. The hand-written example caught it. Invariant tests
   and example tests find different bugs, so keep both.
+
+### 1.2 Setting a proxy maximum crashed with a NOT NULL violation
+
+- **Symptom:** three API tests failed with `null value in column "priority" of relation
+  "proxy_bids"`, although the code sets `priority` before it flushes.
+- **Cause:** the new row was already in the session when the code asked the database for the
+  next priority number. SQLAlchemy flushes pending rows before it runs a query, so it
+  inserted the half-filled row first.
+- **Fix:** read the sequence first, fill the row, and only then add it to the session.
+- **Lesson:** any query can flush. Build a row completely before adding it.
+
+### 1.3 The generated migration left out a sequence
+
+- **Symptom:** found while reading the generated migration, before it ran. The model declares
+  `proxy_priority_seq`, but no `CREATE SEQUENCE` was generated.
+- **Cause:** Alembic's autogenerate does not compare standalone sequences. `alembic check`
+  also reports "no new upgrade operations" when one is missing.
+- **Fix:** the create and drop statements are written by hand in `0001_core_schema.py`.
+- **Lesson:** a generated migration is a draft. Tests build their database by running the
+  migrations, not `create_all()`, so a gap like this would fail there.
