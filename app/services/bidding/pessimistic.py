@@ -1,3 +1,5 @@
+from contextlib import AbstractContextManager, nullcontext
+
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,6 +19,9 @@ class PessimisticStrategy:
 
     def __init__(self, sessions: sessionmaker[Session]) -> None:
         self._sessions = sessions
+
+    def exclusive(self, auction_id: int) -> AbstractContextManager[None]:
+        return nullcontext()  # the row lock taken by the change is enough
 
     def execute(self, command: BidCommand, clock: Clock, key: str | None = None) -> Reply:
         with self._sessions() as session:

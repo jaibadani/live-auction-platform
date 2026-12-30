@@ -1,11 +1,13 @@
 """The interface that every way of handling concurrent bids implements."""
 
+from contextlib import AbstractContextManager
 from functools import lru_cache
 from typing import Protocol
 
 from app.domain.placement import BidCommand
 from app.infra.clock import Clock
 from app.infra.db import get_sessionmaker
+from app.infra.redis import get_redis
 from app.infra.settings import get_settings
 from app.services.replies import Reply
 
@@ -21,12 +23,25 @@ class BidStrategy(Protocol):
         """
         ...
 
+    def exclusive(self, auction_id: int) -> AbstractContextManager[None]:
+        """Hold around any other change to an auction, such as closing it."""
+        ...
+
 
 @lru_cache
 def get_strategy(name: str | None = None) -> BidStrategy:
     """All processes that share a database must use the same strategy."""
+    from app.services.bidding.lua import LuaStrategy
     from app.services.bidding.optimistic import OptimisticStrategy
     from app.services.bidding.pessimistic import PessimisticStrategy
 
-    strategies = {"pessimistic": PessimisticStrategy, "optimistic": OptimisticStrategy}
-    return strategies[name or get_settings().bid_strategy](get_sessionmaker())
+    sessions = get_sessionmaker()
+    match name or get_settings().bid_strategy:
+        case "pessimistic":
+            return PessimisticStrategy(sessions)
+        case "optimistic":
+            return OptimisticStrategy(sessions)
+        case "lua":
+            return LuaStrategy(sessions, get_redis())
+        case other:
+            raise ValueError(f"unknown bid strategy: {other}")

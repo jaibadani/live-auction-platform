@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     item_cache_enabled: bool = True  # turned off only to measure what the cache gains
     item_cache_ttl_seconds: int = Field(default=60, ge=10)
-    bid_strategy: Literal["pessimistic", "optimistic"] = "pessimistic"
+    bid_strategy: Literal["pessimistic", "optimistic", "lua"] = "pessimistic"
     # Token buckets for bidding: burst size and tokens per second.
     bid_user_burst: int = Field(default=10, ge=1)
     bid_user_per_second: float = Field(default=5, gt=0)

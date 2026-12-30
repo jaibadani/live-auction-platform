@@ -1,5 +1,6 @@
 import random
 import time
+from contextlib import AbstractContextManager, nullcontext
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
@@ -37,6 +38,9 @@ class OptimisticStrategy:
         self._max_attempts = max_attempts
         self._base_delay = base_delay
         self._max_delay = max_delay
+
+    def exclusive(self, auction_id: int) -> AbstractContextManager[None]:
+        return nullcontext()  # the row lock taken by the change is enough
 
     def execute(self, command: BidCommand, clock: Clock, key: str | None = None) -> Reply:
         for attempt in range(self._max_attempts):

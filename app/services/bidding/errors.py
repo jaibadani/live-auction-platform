@@ -8,3 +8,10 @@ class BidConflict(ServiceError):
 
     def __init__(self) -> None:
         super().__init__("too many bids at the same moment; please retry")
+
+
+class BiddingUnavailable(ServiceError):
+    code = "bidding_unavailable"
+
+    def __init__(self) -> None:
+        super().__init__("bidding is temporarily unavailable; please retry")

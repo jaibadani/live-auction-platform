@@ -54,7 +54,7 @@ class Decision:
 
 def decide(state: AuctionState, command: BidCommand, now: datetime) -> Decision:
     """Apply a command, or raise a BidRejected subclass."""
-    terms = _open_if_due(state.terms, now)
+    terms = open_if_due(state.terms, now)
     bidder, amount = command.bidder_id, command.amount
 
     limits = {}
@@ -93,7 +93,7 @@ def decide(state: AuctionState, command: BidCommand, now: datetime) -> Decision:
     return Decision(after, bids, new_max)
 
 
-def _open_if_due(terms: AuctionTerms, now: datetime) -> AuctionTerms:
+def open_if_due(terms: AuctionTerms, now: datetime) -> AuctionTerms:
     if terms.status is AuctionStatus.SCHEDULED and now >= terms.start_time:
         return replace(terms, status=transition(terms.status, AuctionStatus.LIVE))
     return terms

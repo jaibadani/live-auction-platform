@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.domain.errors import DomainError
-from app.services.bidding import BidConflict
+from app.services.bidding import BidConflict, BiddingUnavailable
 from app.services.errors import (
     Conflict,
     Forbidden,
@@ -21,6 +21,7 @@ STATUS: dict[type[Exception], int] = {
     InvalidCredentials: 401,
     KeyReused: 422,
     BidConflict: 503,
+    BiddingUnavailable: 503,
     ServiceError: 400,
 }
 

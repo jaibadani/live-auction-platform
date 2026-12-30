@@ -129,6 +129,8 @@ class Bid(Base):
     __tablename__ = "bids"
     __table_args__ = (
         CheckConstraint("amount > 0", name="amount_positive"),
+        # One bid per position, whatever the application does.
+        UniqueConstraint("auction_id", "sequence"),
         Index("ix_bids_auction_id_created_at", "auction_id", "created_at", "id"),
     )
 
