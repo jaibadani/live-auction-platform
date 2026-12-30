@@ -237,6 +237,7 @@ class OutboxEvent(Base):
     created_at: Mapped[datetime]
     batch_id: Mapped[int | None]  # set when the relay takes the event
     published_at: Mapped[datetime | None]
+    trace: Mapped[str | None] = mapped_column(String(55))  # W3C traceparent of the cause
 
 
 class Notification(Base):

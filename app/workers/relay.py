@@ -23,11 +23,12 @@ import time
 from datetime import timedelta
 
 from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
+from opentelemetry.trace import SpanKind
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.events import AUCTION_EVENTS, CATALOG_EVENTS
-from app.infra import kafka
+from app.infra import kafka, telemetry
 from app.infra.db import get_engine, get_sessionmaker
 from app.infra.models import OutboxEvent, outbox_batch
 from app.workers import runtime
@@ -140,6 +141,11 @@ class OutboxRelay:
             raise
 
     def _send(self, event: OutboxEvent) -> None:
+        parent = {"traceparent": event.trace} if event.trace else {}
+        with telemetry.step(f"publish {event.type}", parent, SpanKind.PRODUCER):
+            self._produce(event, telemetry.current())
+
+    def _produce(self, event: OutboxEvent, trace: dict[str, str]) -> None:
         value = kafka.encode(
             {
                 "event_id": str(event.event_id),
@@ -148,10 +154,10 @@ class OutboxRelay:
                 "data": event.payload,
             }
         )
-        topic = kafka.name(event.topic)
+        topic, headers = kafka.name(event.topic), {"type": event.type} | trace
         while True:
             try:
-                self._producer.produce(topic, value, event.key, headers={"type": event.type})
+                self._producer.produce(topic, value, event.key, headers=headers)
                 break
             except BufferError:
                 self._producer.poll(0.1)  # the local queue is full; let it drain

@@ -6,6 +6,7 @@ Either both are committed or neither is. Publishing is the job of `app.workers.r
 from sqlalchemy.orm import Session
 
 from app.domain.events import Event
+from app.infra import telemetry
 from app.infra.models import OutboxEvent
 
 
@@ -19,6 +20,7 @@ def add(session: Session, event: Event) -> None:
             type=event.type,
             payload=event.data,
             created_at=event.occurred_at,
+            trace=telemetry.current().get("traceparent"),
         )
     )
     # Take the id now, while the caller holds the lock that orders the events.

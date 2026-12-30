@@ -16,12 +16,13 @@ import time
 from dataclasses import asdict
 
 from confluent_kafka import Consumer, KafkaException, Message, TopicPartition
+from opentelemetry.trace import SpanKind
 from redis import RedisError
 
 from app.api.errors import status_for
 from app.domain.errors import DomainError
 from app.domain.placement import BidCommand
-from app.infra import kafka
+from app.infra import kafka, telemetry
 from app.infra.clock import utcnow
 from app.infra.consumer import OUTAGES
 from app.infra.lanes import Full
@@ -111,7 +112,8 @@ class Sequencer:
 
         def job() -> None:
             try:
-                handle(message.value())
+                with telemetry.step("handle bid", kafka.headers(message), SpanKind.CONSUMER):
+                    handle(message.value())
             except BaseException as exc:
                 self._failure = exc  # not marked as done, so it is read again
                 raise

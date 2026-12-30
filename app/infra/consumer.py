@@ -15,9 +15,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from confluent_kafka import Consumer, KafkaException, Message, Producer
+from opentelemetry.trace import SpanKind
 from sqlalchemy.exc import InterfaceError, OperationalError
 
-from app.infra import kafka
+from app.infra import kafka, telemetry
 
 log = logging.getLogger(__name__)
 
@@ -87,7 +88,10 @@ class EventConsumer:
             return True
         for attempt in range(1, self._attempts + 1):
             try:
-                self._handle(event)
+                with telemetry.step(
+                    f"{self._group} {event.type}", kafka.headers(message), SpanKind.CONSUMER
+                ):
+                    self._handle(event)
                 return True
             except Exception as exc:
                 log.warning("%s %s, attempt %s: %r", event.type, event.event_id, attempt, exc)

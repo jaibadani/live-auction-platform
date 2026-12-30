@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import APIRouter, FastAPI
+from opentelemetry import trace
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -27,6 +28,7 @@ from app.api import (
     notifications,
     search,
 )
+from app.infra import telemetry
 from app.infra.settings import get_settings
 from app.services.bidding import Overloaded, create_ingest
 from app.services.replies import error_body
@@ -42,6 +44,7 @@ MODULES: dict[str, APIRouter] = {
     "search": search.router,
 }
 
+_PROBES = {"/healthz", "/readyz"}
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
@@ -56,6 +59,7 @@ class RequestId:
             return await self._app(scope, receive, send)
         given = Headers(scope=scope).get("x-request-id", "")
         request_id = given if _REQUEST_ID.fullmatch(given) else uuid4().hex
+        trace.get_current_span().set_attribute("request_id", request_id)
 
         async def send_with_id(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -118,7 +122,19 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Live Auction Platform", lifespan=_lifespan)
+    telemetry.setup("api")
+    app = FastAPI(
+        title="Live Auction Platform",
+        lifespan=_lifespan,
+        # FastAPI starts the trace of a request itself. A watcher stays for hours, which makes
+        # no useful trace.
+        telemetry={
+            "exclude": lambda scope: scope["type"] != "http" or scope["path"] in _PROBES,
+            "operation_spans": False,
+            "metrics": False,
+            "logs": False,
+        },
+    )
     # The one added last is the first to see a request.
     settings = get_settings()
     app.add_middleware(

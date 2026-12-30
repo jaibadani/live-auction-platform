@@ -8,6 +8,7 @@ the two can be scaled apart. It costs a few milliseconds more for each bid.
 """
 
 import asyncio
+import contextvars
 import json
 import logging
 import time
@@ -17,11 +18,12 @@ from typing import Protocol
 from uuid import uuid4
 
 from confluent_kafka import Producer
+from opentelemetry.trace import SpanKind
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.domain.placement import BidCommand
-from app.infra import kafka
+from app.infra import kafka, telemetry
 from app.infra.clock import Clock
 from app.infra.lanes import Full, Lanes
 from app.infra.settings import get_settings
@@ -73,10 +75,12 @@ class DirectIngest:
 
     async def submit(self, command: BidCommand, clock: Clock, key: str | None) -> Reply:
         def run() -> Reply:
-            return get_strategy().execute(command, clock, key)
+            with telemetry.span("handle bid", auction_id=command.auction_id):
+                return get_strategy().execute(command, clock, key)
 
+        context = contextvars.copy_context()  # so that the lane goes on with this trace
         try:
-            future = self._lanes.submit(command.auction_id, run)
+            future = self._lanes.submit(command.auction_id, lambda: context.run(run))
         except Full as exc:
             raise Overloaded from exc
         return await asyncio.wrap_future(future)
@@ -132,9 +136,13 @@ class KafkaIngest:
         self._per_auction[command.auction_id] += 1
         try:
             try:
-                self._producer.produce(
-                    kafka.name(COMMANDS), kafka.encode(message), str(command.auction_id)
-                )
+                with telemetry.span("send bid", kind=SpanKind.PRODUCER):
+                    self._producer.produce(
+                        kafka.name(COMMANDS),
+                        kafka.encode(message),
+                        str(command.auction_id),
+                        headers=telemetry.current(),
+                    )
                 self._producer.poll(0)
             except BufferError as exc:
                 raise Overloaded from exc
