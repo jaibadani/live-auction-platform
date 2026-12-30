@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     bid_user_per_second: float = Field(default=5, gt=0)
     bid_ip_burst: int = Field(default=100, ge=1)
     bid_ip_per_second: float = Field(default=50, gt=0)
+    # Live updates: the shortest time between two updates to one watcher, how often to compare
+    # with the database, and how many watchers one process accepts.
+    live_min_interval_ms: int = Field(default=100, ge=0)
+    live_resync_seconds: float = Field(default=10, gt=0)
+    live_max_watchers: int = Field(default=10_000, ge=1)
     # No default: a guessable signing key would let anyone mint an admin token.
     jwt_secret: str = Field(min_length=32)
     jwt_ttl_minutes: int = 60

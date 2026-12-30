@@ -10,7 +10,7 @@ from app.domain import events
 from app.domain.bidding import AuctionTerms, Standing
 from app.domain.placement import AuctionState, BidCommand, Decision
 from app.infra.models import Auction, Bid, Item, ProxyBid
-from app.services import outbox
+from app.services import live, outbox
 from app.services.errors import NotFound
 
 
@@ -125,5 +125,6 @@ def write_events(session: Session, command: BidCommand, decision: Decision, now:
                 at=now,
             ),
         )
+    live.announce(session, live.of_state(command.auction_id, decision.state))
     if decision.extended:
         outbox.add(session, events.auction_extended(command.auction_id, end, now))

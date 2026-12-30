@@ -6,13 +6,15 @@ run bidding on machines of its own, without a change in the modules or in the cl
 """
 
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import APIRouter, FastAPI
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.api import accounts, auctions, bidding, catalog, errors, escrow, notifications
+from app.api import accounts, auctions, bidding, catalog, errors, escrow, live, notifications
 from app.infra.settings import get_settings
 
 MODULES: dict[str, APIRouter] = {
@@ -21,6 +23,7 @@ MODULES: dict[str, APIRouter] = {
     "auctions": auctions.router,
     "bidding": bidding.router,
     "escrow": escrow.router,
+    "live": live.router,
     "notifications": notifications.router,
 }
 
@@ -47,8 +50,15 @@ class RequestId:
         await self._app(scope, receive, send_with_id)
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.hub = live.create_hub()
+    yield
+    await app.state.hub.close()
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="Live Auction Platform")
+    app = FastAPI(title="Live Auction Platform", lifespan=_lifespan)
     app.add_middleware(RequestId)
     errors.install(app)
     for name in get_settings().modules or MODULES:

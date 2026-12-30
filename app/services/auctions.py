@@ -10,7 +10,7 @@ from app.domain.auction import BIDDABLE, AuctionStatus, transition
 from app.domain.errors import IllegalTransition
 from app.infra.models import Auction, Bid, Role
 from app.infra.security import Principal
-from app.services import outbox
+from app.services import live, outbox
 from app.services.bidding import get_strategy
 from app.services.catalog import owned_item
 from app.services.errors import Conflict, Forbidden, NotFound
@@ -102,6 +102,7 @@ def start(session: Session, auction_id: int, who: Principal | None, now: datetim
             raise Conflict("the end time has already passed")
         auction.start_time = min(auction.start_time, now)
         auction.version += 1
+        live.announce(session, live.of_auction(auction))
         session.commit()
     return auction
 
@@ -165,6 +166,7 @@ def _finish(
         else:
             event = events.auction_cancelled(auction_id, now)
         outbox.add(session, event)
+        live.announce(session, live.of_auction(auction))
         session.commit()
     return auction
 
@@ -174,6 +176,7 @@ def move(session: Session, auction_id: int, target: AuctionStatus) -> Auction:
     auction = _owned(session, auction_id, None)
     auction.status = transition(auction.status, target)
     auction.version += 1
+    live.announce(session, live.of_auction(auction))
     return auction
 
 
