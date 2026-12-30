@@ -6,6 +6,8 @@ TEST_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://auction:auction@localhost:5432/auction_test"
 )
 os.environ["DATABASE_URL"] = TEST_URL
+# Database 15 is emptied before every test that uses the client.
+os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["JWT_SECRET"] = "test-secret-that-is-at-least-32-bytes-long"
 
 from datetime import UTC, datetime, timedelta  # noqa: E402
@@ -65,7 +67,16 @@ def db(database):
 
 
 @pytest.fixture
-def client(db, clock):
+def redis():
+    from app.infra.redis import get_redis
+
+    connection = get_redis()
+    connection.flushdb()
+    return connection
+
+
+@pytest.fixture
+def client(db, redis, clock):
     from fastapi.testclient import TestClient
 
     from app.infra.clock import get_clock

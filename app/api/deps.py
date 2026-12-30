@@ -5,10 +5,13 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.infra.cache import Cache
 from app.infra.clock import Clock, get_clock
 from app.infra.db import get_session
 from app.infra.models import Role
+from app.infra.redis import get_redis
 from app.infra.security import Principal, read_token
+from app.infra.settings import get_settings
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -41,7 +44,12 @@ def _now(clock: Annotated[Clock, Depends(get_clock)]) -> datetime:
     return clock()
 
 
+def get_item_cache() -> Cache:
+    return Cache(get_redis(), get_settings().item_cache_ttl_seconds)
+
+
 Db = Annotated[Session, Depends(get_session)]
+ItemCache = Annotated[Cache, Depends(get_item_cache)]
 Now = Annotated[datetime, Depends(_now)]
 AnyUser = Annotated[Principal, Depends(current_user)]
 Buyer = Annotated[Principal, Depends(require(Role.BUYER))]
