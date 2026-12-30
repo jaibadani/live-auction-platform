@@ -6,9 +6,11 @@ from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.orm import Session
 
+from app.domain import events
 from app.domain.bidding import AuctionTerms, Standing
 from app.domain.placement import AuctionState, BidCommand, Decision
 from app.infra.models import Auction, Bid, Item, ProxyBid
+from app.services import outbox
 from app.services.errors import NotFound
 
 
@@ -102,3 +104,26 @@ def write_bids(
         ],
     )
     return {sequence: bid_id for sequence, bid_id in rows}
+
+
+def write_events(session: Session, command: BidCommand, decision: Decision, now: datetime) -> None:
+    """Announce the visible bids. Runs while the auction row is locked, so the events of one
+    auction get their ids in the order in which they are committed."""
+    end = decision.state.terms.end_time
+    for bid in decision.bids:
+        newest = bid is decision.bids[-1]
+        outbox.add(
+            session,
+            events.bid_placed(
+                auction_id=command.auction_id,
+                sequence=bid.sequence,
+                bidder_id=bid.bidder_id,
+                amount=bid.amount,
+                is_proxy=bid.is_proxy,
+                end_time=end,
+                outbid_user_id=decision.outbid_user if newest else None,
+                at=now,
+            ),
+        )
+    if decision.extended:
+        outbox.add(session, events.auction_extended(command.auction_id, end, now))

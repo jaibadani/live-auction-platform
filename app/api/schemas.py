@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from app.domain.auction import AuctionStatus
+from app.domain.saga import SagaState
 from app.infra.models import Role
 
 # Stays inside BIGINT and inside the integers that JavaScript represents exactly.
@@ -150,3 +151,28 @@ class BidOut(Out):
 class BidPage(Out):
     items: list[BidOut]
     next_cursor: str | None
+
+
+class NotificationOut(Out):
+    id: int
+    kind: str
+    data: dict
+    created_at: datetime
+
+
+class NotificationPage(Out):
+    items: list[NotificationOut]
+    next_cursor: str | None
+
+
+class DisputeIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class EscrowOut(Out):
+    auction_id: int
+    buyer_id: int
+    seller_id: int
+    amount: int
+    state: SagaState
+    history: list[dict]

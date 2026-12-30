@@ -2,7 +2,7 @@ import math
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -53,12 +53,15 @@ async def get_item_cache() -> Cache:
     return Cache(get_redis(), settings.item_cache_ttl_seconds, enabled=settings.item_cache_enabled)
 
 
+Limit = Annotated[int, Query(ge=1, le=100)]
+Cursor = Annotated[str | None, Query(max_length=200, description="`next_cursor` of a page")]
 Db = Annotated[Session, Depends(get_session)]
 ItemCache = Annotated[Cache, Depends(get_item_cache)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
 Now = Annotated[datetime, Depends(_now)]
 AnyUser = Annotated[Principal, Depends(current_user)]
 Buyer = Annotated[Principal, Depends(require(Role.BUYER))]
+BuyerOrAdmin = Annotated[Principal, Depends(require(Role.BUYER, Role.ADMIN))]
 Seller = Annotated[Principal, Depends(require(Role.SELLER, Role.ADMIN))]
 Admin = Annotated[Principal, Depends(require(Role.ADMIN))]
 

@@ -34,7 +34,16 @@ def balance(session: Session, user_id: int) -> int:
 
 
 def credit(session: Session, user_id: int, amount: int) -> int:
-    """Add money. The arithmetic happens in SQL so two credits cannot overwrite each other."""
+    new_balance = deposit(session, user_id, amount)
+    session.commit()
+    return new_balance
+
+
+def deposit(session: Session, user_id: int, amount: int) -> int:
+    """Add money. The caller commits.
+
+    The arithmetic happens in SQL so two changes cannot overwrite each other.
+    """
     new_balance = session.scalar(
         update(Wallet)
         .where(Wallet.user_id == user_id)
@@ -43,5 +52,15 @@ def credit(session: Session, user_id: int, amount: int) -> int:
     )
     if new_balance is None:
         raise NotFound("wallet")
-    session.commit()
     return new_balance
+
+
+def withdraw(session: Session, user_id: int, amount: int) -> bool:
+    """Take money, or return False if there is not enough. The caller commits."""
+    taken = session.scalar(
+        update(Wallet)
+        .where(Wallet.user_id == user_id, Wallet.balance >= amount)
+        .values(balance=Wallet.balance - amount)
+        .returning(Wallet.id)
+    )
+    return taken is not None

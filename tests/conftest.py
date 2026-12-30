@@ -1,6 +1,7 @@
 """Shared fixtures. Tests that use `db` need a Postgres server at TEST_DATABASE_URL."""
 
 import os
+from uuid import uuid4
 
 TEST_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://auction:auction@localhost:5432/auction_test"
@@ -10,6 +11,8 @@ os.environ["DATABASE_URL"] = TEST_URL
 os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["JWT_SECRET"] = "test-secret-that-is-at-least-32-bytes-long"
 
+# Topics and groups of one test session share this prefix and are new every time.
+os.environ["KAFKA_PREFIX"] = f"test-{uuid4().hex[:8]}-"
 # High enough to stay out of the way. The rate limit tests set their own values.
 os.environ["BID_USER_BURST"] = os.environ["BID_IP_BURST"] = "100000"
 
@@ -82,8 +85,8 @@ def redis():
 def client(db, redis, clock):
     from fastapi.testclient import TestClient
 
+    from app.gateway import create_app
     from app.infra.clock import get_clock
-    from app.main import create_app
 
     app = create_app()
     app.dependency_overrides[get_clock] = lambda: clock

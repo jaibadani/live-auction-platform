@@ -65,6 +65,14 @@ class Decision:
     state: AuctionState  # after the command
     bids: tuple[SequencedBid, ...]  # visible bids to record, oldest first
     new_max: int | None  # the bidder's private maximum to store, if it changed
+    previous_leader: int | None = None
+    extended: bool = False  # the end time moved
+
+    @property
+    def outbid_user(self) -> int | None:
+        """Who lost the lead. A leader whose proxy answered at once did not lose it."""
+        leader = self.state.terms.standing.bidder_id
+        return self.previous_leader if self.previous_leader != leader else None
 
     def own_bid(self, bidder_id: int) -> SequencedBid | None:
         return next((bid for bid in reversed(self.bids) if bid.bidder_id == bidder_id), None)
@@ -115,7 +123,13 @@ def decide(
         last_sequence=state.last_sequence + len(bids),
         leader_max=leader.max_amount if leader else None,
     )
-    return Decision(after, bids, new_max)
+    return Decision(
+        after,
+        bids,
+        new_max,
+        previous_leader=state.terms.standing.bidder_id if state.terms.standing else None,
+        extended=terms.end_time > state.terms.end_time,
+    )
 
 
 def open_if_due(terms: AuctionTerms, now: datetime) -> AuctionTerms:
