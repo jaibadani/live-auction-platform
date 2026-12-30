@@ -57,3 +57,15 @@ Each entry has: **Symptom**, **Cause**, **Fix**, **Lesson**.
 - **Fix:** none from inside that environment. `scripts/tag_tiers.sh` recreates the tags from
   the merge commits on `main` and pushes them. Run it once from a normal clone.
 - **Lesson:** find out what the delivery path allows before the process depends on it.
+
+## Tier 2
+
+### 2.1 A replayed reply was not identical to the original
+
+- **Symptom:** `test_parallel_retries_place_one_bid` got two different response bodies for one
+  key. They held the same data with the fields in a different order. Only one bid was placed.
+- **Cause:** the stored reply was in a `JSONB` column. `JSONB` keeps a parsed form and orders
+  keys by length, so the text that comes back is not the text that went in.
+- **Fix:** use the `JSON` type, which keeps the original text.
+- **Lesson:** use `JSONB` for data to query and `JSON` or text for data to return unchanged.
+  The test compared raw text. Comparing parsed JSON would have hidden this.

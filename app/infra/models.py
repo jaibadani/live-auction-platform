@@ -4,6 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -178,3 +179,17 @@ class EscrowHold(Base):
     status: Mapped[HoldStatus] = mapped_column(_enum(HoldStatus, "status"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class IdempotencyKey(Base):
+    """The reply to one request, kept so that a retry gets the same reply."""
+
+    __tablename__ = "idempotency_keys"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    # Both are null only inside the transaction that is handling the request.
+    status_code: Mapped[int | None]
+    body: Mapped[dict | None] = mapped_column(JSON)  # not JSONB: it would reorder the fields
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)

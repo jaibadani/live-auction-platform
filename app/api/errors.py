@@ -9,6 +9,7 @@ from app.services.errors import (
     NotFound,
     ServiceError,
 )
+from app.services.idempotency import KeyReused
 
 STATUS: dict[type[Exception], int] = {
     DomainError: 409,
@@ -16,6 +17,7 @@ STATUS: dict[type[Exception], int] = {
     Forbidden: 403,
     Conflict: 409,
     InvalidCredentials: 401,
+    KeyReused: 422,
     ServiceError: 400,
 }
 
