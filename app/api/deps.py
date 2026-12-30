@@ -15,10 +15,12 @@ from app.infra.redis import get_redis
 from app.infra.security import Principal, read_token
 from app.infra.settings import get_settings
 
+# Dependencies that do no I/O are `async`: FastAPI would run a plain function in a worker
+# thread, and each hop costs more than the work done here.
 _bearer = HTTPBearer(auto_error=False)
 
 
-def current_user(
+async def current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Principal:
     principal = read_token(credentials.credentials) if credentials else None
@@ -34,7 +36,7 @@ def current_user(
 def require(*roles: Role):
     """Allow only the given roles. Admin is not implied: list it where it is meant."""
 
-    def check(user: Annotated[Principal, Depends(current_user)]) -> Principal:
+    async def check(user: Annotated[Principal, Depends(current_user)]) -> Principal:
         if user.role not in roles:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "your role cannot do this")
         return user
@@ -42,12 +44,13 @@ def require(*roles: Role):
     return check
 
 
-def _now(clock: Annotated[Clock, Depends(get_clock)]) -> datetime:
+async def _now(clock: Annotated[Clock, Depends(get_clock)]) -> datetime:
     return clock()
 
 
-def get_item_cache() -> Cache:
-    return Cache(get_redis(), get_settings().item_cache_ttl_seconds)
+async def get_item_cache() -> Cache:
+    settings = get_settings()
+    return Cache(get_redis(), settings.item_cache_ttl_seconds, enabled=settings.item_cache_enabled)
 
 
 Db = Annotated[Session, Depends(get_session)]

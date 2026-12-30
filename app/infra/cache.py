@@ -27,12 +27,15 @@ return 1
 
 
 class Cache:
-    def __init__(self, redis: Redis, ttl_seconds: int) -> None:
+    def __init__(self, redis: Redis, ttl_seconds: int, enabled: bool = True) -> None:
         self._redis = redis
         self._ttl = ttl_seconds
+        self._enabled = enabled
         self._store = redis.register_script(_STORE)
 
     def get_or_load(self, key: str, load: Callable[[], dict]) -> dict:
+        if not self._enabled:
+            return load()
         try:
             cached, generation = self._redis.mget(key, f"{key}:gen")
         except RedisError as exc:
