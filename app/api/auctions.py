@@ -17,6 +17,7 @@ from app.services import auctions, bidding
 
 router = APIRouter(prefix="/auctions", tags=["auctions"])
 Limit = Annotated[int, Query(ge=1, le=100)]
+Cursor = Annotated[str | None, Query(max_length=200, description="`next_cursor` of a page")]
 
 
 @router.post("", status_code=201)
@@ -26,12 +27,14 @@ def create(body: AuctionIn, user: Seller, db: Db) -> AuctionOut:
 
 @router.get("")
 def listing(
-    db: Db, category: str | None = None, status: AuctionStatus | None = None, limit: Limit = 20
+    db: Db,
+    category: str | None = None,
+    status: AuctionStatus | None = None,
+    limit: Limit = 20,
+    cursor: Cursor = None,
 ) -> AuctionPage:
     category = category.strip().lower() if category else None
-    return AuctionPage(
-        items=auctions.list_auctions(db, category=category, status=status, limit=limit)
-    )
+    return auctions.list_auctions(db, category=category, status=status, limit=limit, cursor=cursor)
 
 
 @router.get("/{auction_id}")
@@ -65,5 +68,5 @@ def proxy_bid(auction_id: int, body: ProxyIn, user: Buyer, db: Db, now: Now) -> 
 
 
 @router.get("/{auction_id}/bids")
-def history(auction_id: int, db: Db, limit: Limit = 20) -> BidPage:
-    return BidPage(items=bidding.bid_history(db, auction_id, limit))
+def history(auction_id: int, db: Db, limit: Limit = 20, cursor: Cursor = None) -> BidPage:
+    return bidding.bid_history(db, auction_id, limit, cursor)

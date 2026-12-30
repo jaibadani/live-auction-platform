@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager
 
@@ -9,6 +9,7 @@ from app.infra.models import Auction, Role
 from app.infra.security import Principal
 from app.services.catalog import owned_item
 from app.services.errors import Conflict, Forbidden, NotFound
+from app.services.pagination import Page, decode, to_page
 
 
 def with_item():
@@ -53,14 +54,22 @@ def get_auction(session: Session, auction_id: int) -> Auction:
 
 
 def list_auctions(
-    session: Session, *, category: str | None, status: AuctionStatus | None, limit: int
-) -> list[Auction]:
-    query = with_item().order_by(Auction.end_time, Auction.id).limit(limit)
+    session: Session,
+    *,
+    category: str | None,
+    status: AuctionStatus | None,
+    limit: int,
+    cursor: str | None,
+) -> Page[Auction]:
+    """Auctions that end soonest come first."""
+    query = select(Auction).order_by(Auction.end_time, Auction.id).limit(limit + 1)
     if category:
         query = query.where(Auction.category == category)
     if status:
         query = query.where(Auction.status == status)
-    return list(session.scalars(query))
+    if cursor:
+        query = query.where(tuple_(Auction.end_time, Auction.id) > decode(cursor))
+    return to_page(session.scalars(query).all(), limit, "end_time")
 
 
 def _owned(session: Session, auction_id: int, who: Principal) -> Auction:
