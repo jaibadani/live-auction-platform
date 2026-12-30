@@ -69,3 +69,23 @@ Each entry has: **Symptom**, **Cause**, **Fix**, **Lesson**.
 - **Fix:** use the `JSON` type, which keeps the original text.
 - **Lesson:** use `JSONB` for data to query and `JSON` or text for data to return unchanged.
   The test compared raw text. Comparing parsed JSON would have hidden this.
+
+### 2.2 The cache made much less difference than expected
+
+- **Symptom:** in the first benchmark one process served about 330 requests per second without
+  the cache, and the cache improved single-client p95 only from 3.8 ms to 2.7 ms.
+- **Cause:** the database was never the slow part. The query is a primary-key lookup. The time
+  went to Python: the ORM, validation, and moving small dependencies to worker threads.
+- **Fix:** dependencies that do no I/O became `async`, which avoids a thread hop for each. The
+  numbers in `docs/perf.md` are from after that change. Under load the cache halves p95, and
+  the document says plainly that the single-client gain is small.
+- **Lesson:** measure before and after, and publish the result even when it is modest.
+
+### 2.3 A test that ignored its own filter
+
+- **Symptom:** the listing test returned auctions from another category.
+- **Cause:** the test put `?category=books` in the path and also passed `params=`. `httpx`
+  replaces the query string when `params` is given, so the filter was never sent.
+- **Fix:** send the filter through `params`.
+- **Lesson:** the second category in the test data is what exposed this. With only one
+  category, the test would have passed without testing the filter.

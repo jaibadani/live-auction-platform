@@ -11,6 +11,7 @@ Reproduce with:
 docker compose up -d --wait
 python -m load.bench_db        # drops and rebuilds auction_bench
 load/explain.sh
+python -m load.bench_cache
 ```
 
 ## Indexes
@@ -112,3 +113,28 @@ Planning:
 Planning Time: 0.313 ms
 Execution Time: 0.040 ms
 ```
+
+## Item page cache
+
+`GET /items/{id}`, one API process, 3,000 requests per row, after a warm-up. The client runs on
+the same machine and shares its CPUs. Item popularity is strongly skewed, so 98% of the
+requests with the cache on were hits.
+
+| Cache | Clients | p50 ms | p95 ms | p99 ms | Requests/s |
+| --- | --- | --- | --- | --- | --- |
+| off | 1 | 2.77 | 3.74 | 4.51 | 347 |
+| on | 1 | 2.01 | 2.71 | 4.86 | 476 |
+| off | 8 | 21.94 | 29.74 | 35.48 | 356 |
+| on | 8 | 10.61 | 14.89 | 18.15 | 725 |
+
+With 8 clients the cache halves p95 (29.7 ms to 14.9 ms) and doubles throughput. With one client
+the gain is small, and p99 did not improve. The query is a primary-key lookup that Postgres
+answers in well under a millisecond, so most of the time goes to Python: the ORM, validation
+and HTTP. The cache helps mainly because it skips the ORM. It would gain more on a page that
+needs several queries.
+
+### Staleness
+
+An update deletes the cached page after it commits, so the next read is fresh. If Redis fails
+at that moment, or the process dies between the commit and the delete, readers can see the old
+page until the TTL runs out (60 to 66 seconds).
