@@ -1,11 +1,13 @@
 """When bids arrive faster than they can be handled, say so at once."""
 
+import asyncio
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from sqlalchemy import select
 
+from app.gateway import Admission
 from app.infra.models import Auction, Role
 from app.infra.settings import get_settings
 from tests.kafka_tools import eventually
@@ -53,6 +55,41 @@ def test_a_full_queue_answers_503_quickly_and_others_go_on(
         accepted = [future.result(10)[0].status_code for future in flood]
     assert accepted.count(503) == 19
     assert set(accepted) <= {201, 409, 503}
+
+
+def test_admission_refuses_before_any_work():
+    """Bids beyond the limit get their 503 without touching anything behind the gateway."""
+    release, sent = asyncio.Event(), []
+
+    async def app(scope, receive, send):
+        await release.wait()
+
+    async def send(message):
+        sent.append(message)
+
+    async def scenario():
+        gate = Admission(app, limit=3, auction_limit=2)
+        scope = {"type": "http", "method": "POST", "path": "/auctions/1/bids"}
+        active = [asyncio.create_task(gate(scope, None, send)) for _ in range(2)]
+        await asyncio.sleep(0)
+        await gate(scope, None, send)
+        assert sent[0]["status"] == 503
+        assert (b"retry-after", b"1") in sent[0]["headers"]
+        sent.clear()
+        # One place is left for another auction, but not two. Reading is never limited.
+        active.append(asyncio.create_task(gate(scope | {"path": "/auctions/2/bids"}, None, send)))
+        active.append(asyncio.create_task(gate(scope | {"path": "/auctions/1"}, None, send)))
+        await asyncio.sleep(0)
+        assert sent == []
+        await gate(scope | {"path": "/auctions/3/proxy-bid", "method": "PUT"}, None, send)
+        assert sent[0]["status"] == 503
+        release.set()
+        await asyncio.gather(*active)
+        sent.clear()
+        await gate(scope, None, send)
+        assert sent == [], "there is room again"
+
+    asyncio.run(scenario())
 
 
 def test_after_the_flood_everything_is_normal(small_queue, client, make_auction, buyer):

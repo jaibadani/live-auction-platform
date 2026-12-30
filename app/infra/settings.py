@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     ingest_workers: int = Field(default=16, ge=1)
     ingest_capacity: int = Field(default=1000, ge=1)  # bids waiting in one process
     ingest_auction_capacity: int = Field(default=200, ge=1)  # of these, for one auction
+    # Bids that one process works on at once, waiting ones included. More are refused before
+    # they cost any work.
+    ingest_max_active: int = Field(default=150, ge=1)
+    ingest_auction_active: int = Field(default=100, ge=1)  # of these, for one auction
     ingest_reply_seconds: float = Field(default=5, gt=0)  # how long to wait for the sequencer
     # A bid in the last `window` seconds adds `extension` seconds, up to `max_total` in all.
     anti_snipe_window_seconds: int = Field(default=30, ge=0)
