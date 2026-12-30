@@ -41,11 +41,13 @@ Repeat it: the command is at the top of [load/final.sh](load/final.sh), the raw 
 
 ## Run it in containers
 
-You need only Docker. This starts all services, the databases and the monitoring:
+You need only Docker. The first start takes several minutes, because it downloads the databases
+and builds the services:
 
 ```bash
-export JWT_SECRET=$(openssl rand -hex 32)
-docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build --wait
+scripts/start.sh          # all services, the databases and the monitoring
+scripts/demo.sh           # bid against a computer rival in the terminal
+scripts/start.sh stop     # stop, and keep the data; "delete" removes the data too
 ```
 
 | What | Where |
