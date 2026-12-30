@@ -235,3 +235,66 @@ wallets and all held money, and the sum must not have changed.
 
 Known gap: if the close event itself becomes a dead letter, no saga starts until somebody replays
 it with `python -m app.workers.escrow --replay-dead-letters`.
+
+## Tier 5
+
+### 5.1 The bounded queue was not bounding anything
+
+- **Symptom:** the first load test sent 800 bids per second to a process that handles about 340.
+  The queue should have refused the rest with 503. Instead, bids timed out after 10 seconds.
+- **Cause:** the queue was in the wrong place. Before a bid reached it, the process read the token
+  and asked Redis about the rate limit in a pool of 40 threads. The bids piled up in front of
+  that pool, where nothing had a limit.
+- **Fix:** the gateway counts the bids that the process is working on, and refuses more before it
+  spends any time on them. One auction may not use all the places.
+- **Lesson:** a limit protects only what comes after it. It belongs at the front door.
+
+### 5.2 One bid in 1,600 got no answer
+
+- **Symptom:** in the five-minute load test, 27 of 44,522 bids failed with a closed connection. The
+  one-minute trials had none.
+- **Interleaving:**
+
+  | Client | Server |
+  | --- | --- |
+  | has not used this connection for 5 seconds | |
+  | | closes it, because it was idle for 5 seconds |
+  | sends a bid on it, before it learns of that | |
+  | gets "connection closed" instead of an answer | |
+
+- **How it was confirmed:** 600 connections that each waited 5 seconds between two requests. With
+  the default setting, 19 failed. With 75 seconds, none did.
+- **Fix:** the server keeps idle connections for 75 seconds. That must be longer than the client,
+  or the load balancer in front, keeps them.
+
+### 5.3 Bids that people had given up on
+
+- **Symptom:** the test that kills the sequencer found three bids that nobody had sent. They came
+  from the test before it, which had left bids in Kafka on purpose.
+- **Cause:** the test was right to complain. After a real outage the same would happen: bids that
+  people had given up on would suddenly count.
+- **Fix:** each bid in the topic has a time limit of 30 seconds. The sequencer drops older ones.
+  The bidder was told "no answer yet" and can ask again with the same key.
+
+### 5.4 Live updates from another database
+
+- **Symptom:** tests that passed alone failed when several test groups ran at once. A watcher of
+  auction 1 saw states that auction 1 never had.
+- **Cause:** each group used its own Redis database number, but Redis Pub/Sub ignores that number.
+  All groups shared the channel `live:1`.
+- **Fix:** channel names carry the same prefix as the Kafka topics.
+
+### 5.5 Watchers that were never counted out
+
+- **Symptom:** after a watcher left, the process still counted it, and in time the limit on
+  watchers would have locked everybody out.
+- **Cause:** the clean-up began with an `await`. When the connection's task was cancelled, that
+  `await` was cancelled too, and the lines after it never ran.
+- **Fix:** counting out is a plain function without `await`, and it runs first.
+
+### 5.6 A test that tested the wrong strategy
+
+- **Symptom:** found while reading, not by a failure. Tests that switched `BID_STRATEGY` still ran
+  the first strategy that had been used.
+- **Cause:** the function that picks the strategy cached its answer under "no name given".
+- **Fix:** the cache now uses the name of the strategy. The tests pass with all three.

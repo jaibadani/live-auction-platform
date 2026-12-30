@@ -1,0 +1,124 @@
+{
+  "settings": {
+    "WATCHERS": 5000,
+    "SECONDS": 300,
+    "PEAK": 60,
+    "SPIKE": 1500,
+    "SPIKE_SECONDS": 20
+  },
+  "metrics": {
+    "bid_latency": {
+      "avg": 54.993618797002,
+      "med": 24.761493,
+      "p(95)": 201.74167389999985,
+      "p(99)": 297.97793396,
+      "max": 673.26803,
+      "min": 2.713725
+    },
+    "spike_answered": {
+      "med": 514.4644145,
+      "p(95)": 683.9384532499998,
+      "p(99)": 796.0093874899999,
+      "max": 873.698462,
+      "min": 141.814084,
+      "avg": 519.5892987936874
+    },
+    "spike_refused": {
+      "min": 0.082174,
+      "avg": 18.67343255515025,
+      "med": 1.0750165,
+      "p(95)": 96.26011679999999,
+      "p(99)": 308.1216024200001,
+      "max": 518.321818,
+      "thresholds": {
+        "p(95)<1000": {
+          "ok": true
+        }
+      }
+    },
+    "bids_accepted": {
+      "count": 4803,
+      "rate": 13.436981116492118
+    },
+    "bids_too_low": {
+      "count": 13300,
+      "rate": 37.208379939484736
+    },
+    "bids_rate_limited": null,
+    "bids_refused_503": {
+      "count": 26038,
+      "rate": 72.84449600483485
+    },
+    "bids_without_answer": {
+      "rate": 0,
+      "passes": 0,
+      "fails": 44141,
+      "thresholds": {
+        "rate==0": {
+          "ok": true
+        }
+      }
+    },
+    "broadcast_delay": {
+      "max": 723.791259765625,
+      "min": -0.374755859375,
+      "avg": 56.700089759461925,
+      "med": 36.442138671875,
+      "p(95)": 194.34879150390609,
+      "p(99)": 336.646484375
+    },
+    "live_updates": {
+      "count": 10810304,
+      "rate": 30243.150262656512
+    },
+    "watchers_opened": {
+      "count": 5000,
+      "rate": 13.988112759204787
+    },
+    "watchers_saw_close": {
+      "count": 5000,
+      "rate": 13.988112759204787,
+      "thresholds": {
+        "count==5000": {
+          "ok": true
+        }
+      }
+    },
+    "watchers_lost": {
+      "count": 0,
+      "rate": 0,
+      "thresholds": {
+        "count==0": {
+          "ok": true
+        }
+      }
+    },
+    "final_price": {
+      "max": 886700,
+      "min": 886700,
+      "avg": 886700,
+      "med": 886700,
+      "p(95)": 886700,
+      "p(99)": 886700
+    },
+    "checks": {
+      "passes": 26038,
+      "fails": 0,
+      "rate": 1,
+      "thresholds": {
+        "rate==1": {
+          "ok": true
+        }
+      }
+    },
+    "dropped_iterations": {
+      "rate": 0.008392867655522872,
+      "count": 3
+    }
+  },
+  "database": {
+    "accepted_bids": 4803,
+    "final_price": 886700,
+    "extended_seconds": 60.0
+  }
+}
