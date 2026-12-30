@@ -73,7 +73,11 @@ def list_auctions(
 
 
 def _owned(session: Session, auction_id: int, who: Principal) -> Auction:
-    auction = get_auction(session, auction_id)
+    """Load the auction for a change. Bids and other changes wait until we commit."""
+    query = with_item().where(Auction.id == auction_id).with_for_update(of=Auction)
+    auction = session.scalar(query)
+    if auction is None:
+        raise NotFound("auction")
     if auction.item.seller_id != who.user_id and who.role is not Role.ADMIN:
         raise Forbidden("this auction belongs to another seller")
     return auction
@@ -86,6 +90,7 @@ def start(session: Session, auction_id: int, who: Principal, now: datetime) -> A
     if now >= auction.end_time:
         raise Conflict("the end time has already passed")
     auction.start_time = min(auction.start_time, now)
+    auction.version += 1
     session.commit()
     return auction
 
@@ -96,6 +101,7 @@ def close(session: Session, auction_id: int, who: Principal, now: datetime) -> A
     if now < auction.end_time:
         raise Conflict("the auction has not ended yet")
     auction.status = target
+    auction.version += 1
     session.commit()
     return auction
 
@@ -108,5 +114,6 @@ def cancel(session: Session, auction_id: int, who: Principal) -> Auction:
     if auction.current_price is not None and who.role is not Role.ADMIN:
         raise Conflict("only an admin can cancel an auction that has bids")
     auction.status = target
+    auction.version += 1
     session.commit()
     return auction

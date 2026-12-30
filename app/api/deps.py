@@ -55,6 +55,7 @@ async def get_item_cache() -> Cache:
 
 Db = Annotated[Session, Depends(get_session)]
 ItemCache = Annotated[Cache, Depends(get_item_cache)]
+ClockDep = Annotated[Clock, Depends(get_clock)]
 Now = Annotated[datetime, Depends(_now)]
 AnyUser = Annotated[Principal, Depends(current_user)]
 Buyer = Annotated[Principal, Depends(require(Role.BUYER))]

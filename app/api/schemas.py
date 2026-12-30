@@ -131,12 +131,14 @@ class ProxyIn(BaseModel):
 class BidResultOut(Out):
     auction_id: int
     bid_id: int | None
+    sequence: int | None
     leading: bool
     current_price: int | None
 
 
 class BidOut(Out):
     id: int
+    sequence: int
     bidder_id: int
     amount: int
     is_proxy: bool
