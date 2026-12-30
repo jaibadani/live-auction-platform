@@ -12,7 +12,7 @@ from fastapi import APIRouter, FastAPI
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.api import accounts, auctions, bidding, catalog, errors, notifications
+from app.api import accounts, auctions, bidding, catalog, errors, escrow, notifications
 from app.infra.settings import get_settings
 
 MODULES: dict[str, APIRouter] = {
@@ -20,6 +20,7 @@ MODULES: dict[str, APIRouter] = {
     "catalog": catalog.router,
     "auctions": auctions.router,
     "bidding": bidding.router,
+    "escrow": escrow.router,
     "notifications": notifications.router,
 }
 

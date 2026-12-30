@@ -61,6 +61,7 @@ ClockDep = Annotated[Clock, Depends(get_clock)]
 Now = Annotated[datetime, Depends(_now)]
 AnyUser = Annotated[Principal, Depends(current_user)]
 Buyer = Annotated[Principal, Depends(require(Role.BUYER))]
+BuyerOrAdmin = Annotated[Principal, Depends(require(Role.BUYER, Role.ADMIN))]
 Seller = Annotated[Principal, Depends(require(Role.SELLER, Role.ADMIN))]
 Admin = Annotated[Principal, Depends(require(Role.ADMIN))]
 
