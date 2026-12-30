@@ -98,6 +98,9 @@ class Auction(Base):
             unique=True,
             postgresql_where=text("status <> 'cancelled'"),
         ),
+        # `id` is last in each paging index so that rows with equal times keep a fixed order.
+        Index("ix_auctions_category_end_time", "category", "end_time", "id"),
+        Index("ix_auctions_end_time", "end_time", "id"),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
@@ -120,10 +123,13 @@ class Bid(Base):
     """A visible bid. Rows are only ever inserted."""
 
     __tablename__ = "bids"
-    __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount_positive"),
+        Index("ix_bids_auction_id_created_at", "auction_id", "created_at", "id"),
+    )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
-    auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"), index=True)
+    auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"))
     bidder_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     amount: Mapped[int]
     is_proxy: Mapped[bool] = mapped_column(default=False)
