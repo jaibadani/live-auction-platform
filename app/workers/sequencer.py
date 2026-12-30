@@ -22,7 +22,7 @@ from redis import RedisError
 from app.api.errors import status_for
 from app.domain.errors import DomainError
 from app.domain.placement import BidCommand
-from app.infra import kafka, telemetry
+from app.infra import health, kafka, telemetry
 from app.infra.clock import utcnow
 from app.infra.consumer import OUTAGES
 from app.infra.lanes import Full
@@ -34,6 +34,9 @@ from app.services.replies import Reply, error_body
 from app.workers import runtime
 
 GROUP = "sequencer"
+# Saving takes a few milliseconds, during which no bid is read. After a crash, the bids since
+# the last save are read again, and answered from their stored replies.
+SAVE_SECONDS = 0.2
 log = logging.getLogger(__name__)
 
 
@@ -91,20 +94,29 @@ class Sequencer:
         self._consumer.subscribe([kafka.name(COMMANDS)], on_revoke=self._hand_over)
 
     def run(self, stop: threading.Event) -> None:
+        next_save = 0.0
         try:
             while not stop.is_set():
-                for message in self._consumer.consume(100, 0.05):
+                health.beat()
+                for message in self._read():
                     if message.error():
                         log.warning("kafka: %s", message.error())
                     else:
                         self._accept(message)
                 self._check()
-                self._save()
+                if time.monotonic() >= next_save:
+                    self._save()
+                    next_save = time.monotonic() + SAVE_SECONDS
         finally:
             self._lanes.close()
             if self._failure is None:
                 self._save()
             self._consumer.close()
+
+    def _read(self) -> list[Message]:
+        """`consume` alone would wait for a full batch, so even a single bid would wait."""
+        first = self._consumer.poll(0.05)
+        return [first, *self._consumer.consume(99, 0)] if first else []
 
     def _accept(self, message: Message) -> None:
         partition, offset = (message.topic(), message.partition()), message.offset()
