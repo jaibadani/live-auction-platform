@@ -5,18 +5,37 @@ services:
   postgres:
     image: postgres:16-alpine
     # The concurrency tests open many connections at once.
-    command: postgres -c max_connections=300
+    # wal_keep_size: a replica that was stopped for a while can still catch up.
+    command: postgres -c max_connections=300 -c wal_keep_size=512MB
     environment:
       POSTGRES_USER: auction
       POSTGRES_PASSWORD: auction # local development only
       POSTGRES_DB: auction
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
-    volumes: [postgres-data:/var/lib/postgresql/data]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-replication.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
     healthcheck:
       # -h: during first start the server listens only on a socket, then restarts.
       test: pg_isready -h 127.0.0.1 -U auction
       interval: 2s
       retries: 30
+
+  # A read-only copy that follows the primary.
+  postgres-replica:
+    image: postgres:16-alpine
+    user: postgres
+    entrypoint: /replica.sh
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["127.0.0.1:${POSTGRES_REPLICA_PORT:-5433}:5432"]
+    volumes:
+      - postgres-replica-data:/var/lib/postgresql/data
+      - ./docker/postgres/replica.sh:/replica.sh:ro
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U auction
+      interval: 2s
+      retries: 60
 
   redis:
     image: redis:7-alpine
@@ -53,5 +72,19 @@ services:
       timeout: 10s
       retries: 20
 
+  opensearch:
+    image: opensearchproject/opensearch:2.19.1
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true" # local development only
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ports: ["127.0.0.1:${OPENSEARCH_PORT:-9200}:9200"]
+    healthcheck:
+      test: curl -fs localhost:9200/_cluster/health
+      interval: 5s
+      retries: 30
+
 volumes:
   postgres-data:
+  postgres-replica-data:

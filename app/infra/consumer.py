@@ -39,10 +39,17 @@ Handler = Callable[[Received], None]
 
 class EventConsumer:
     def __init__(
-        self, group: str, topic: str, handle: Handler, *, attempts: int = 5, pause: float = 0.2
+        self,
+        group: str,
+        topic: str,
+        handle: Handler,
+        *,
+        attempts: int = 5,
+        pause: float = 0.2,
+        outages: tuple[type[Exception], ...] = OUTAGES,
     ) -> None:
         self._group, self._topic, self._handle = group, topic, handle
-        self._attempts, self._pause = attempts, pause
+        self._attempts, self._pause, self._outages = attempts, pause, outages
         self._dead_letters = kafka.dead_letter(topic, group)
         kafka.ensure_topics(topic)
         kafka.ensure_topics(self._dead_letters, partitions=1)
@@ -85,7 +92,7 @@ class EventConsumer:
             except Exception as exc:
                 log.warning("%s %s, attempt %s: %r", event.type, event.event_id, attempt, exc)
                 if attempt == self._attempts:
-                    if isinstance(exc, OUTAGES):
+                    if isinstance(exc, self._outages):
                         raise
                     self._bury(message, exc, attempt)
                     return True

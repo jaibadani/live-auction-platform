@@ -100,6 +100,7 @@ class _Retry(Exception):
 
 class LuaStrategy:
     name = "lua"
+    width = 8  # Redis decides at once; only the commits take time
 
     def __init__(
         self,

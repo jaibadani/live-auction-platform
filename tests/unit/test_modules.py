@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[2] / "app"
-SHARED = {"errors", "pagination", "replies", "idempotency", "outbox"}
+SHARED = {"errors", "pagination", "replies", "idempotency", "outbox", "live"}
 MAY_USE = {
     "accounts": set(),
     "catalog": set(),
@@ -15,6 +15,7 @@ MAY_USE = {
     "auctions": {"bidding", "catalog"},
     "escrow": {"accounts", "auctions"},
     "notifications": set(),
+    "search": set(),
 }
 
 

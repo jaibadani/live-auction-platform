@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.deps import Cursor, Db, Limit, Now, Seller
+from app.api.deps import Cursor, Db, Limit, Now, ReadDb, Seller
 from app.api.schemas import AuctionIn, AuctionOut, AuctionPage
 from app.domain.auction import AuctionStatus
 from app.services import auctions
@@ -15,7 +15,7 @@ def create(body: AuctionIn, user: Seller, db: Db) -> AuctionOut:
 
 @router.get("")
 def listing(
-    db: Db,
+    db: ReadDb,
     category: str | None = None,
     status: AuctionStatus | None = None,
     limit: Limit = 20,

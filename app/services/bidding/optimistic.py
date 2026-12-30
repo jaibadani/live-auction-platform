@@ -26,6 +26,7 @@ class OptimisticStrategy:
     """
 
     name = "optimistic"
+    width = 1  # more would only wait for each other
 
     def __init__(
         self,
