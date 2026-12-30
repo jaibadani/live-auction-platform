@@ -13,9 +13,50 @@ decoupling, scale, and operations.
 | 3 | Concurrency and consistency | done |
 | 4 | Decoupling | done |
 | 5 | Scale | done |
-| 6 | Operate | not started |
+| 6 | Operate | done |
 
-## Run it
+## How fast it is
+
+Normal traffic for three minutes: 20 auctions at once, 2,000 live watchers, 81 bids and 50 page
+views each second. The whole platform, its databases, the monitoring and the load generator shared
+one machine with 4 CPU cores.
+
+| | Median | 95% within | 99% within | Goal |
+| --- | --- | --- | --- | --- |
+| Answer to a bid | 16 ms | 62 ms | 119 ms | 99% within 200 ms |
+| Bid seen by the watchers | 6 ms | 68 ms | 88 ms | 99% within 1 s |
+| Page view | 7 ms | 27 ms | 79 ms | none set |
+
+- 13,318 bids were answered and none failed. Of these, 6,588 were accepted, and the database holds
+  exactly 6,588. The others were too low, because somebody else was faster.
+- 619,301 live updates were sent. No watcher lost the connection, and all 2,000 saw the end.
+- All 20 winners had their money held afterwards.
+
+In a flood of up to 1,500 bids each second on a single auction, the same machine answers "try
+again" (503) to what it can't take, and keeps its 5,000 watchers. See [docs/scale.md](docs/scale.md).
+
+Repeat it: the command is at the top of [load/final.sh](load/final.sh), the raw numbers are in
+[load/results/final.json](load/results/final.json), and the goals are in
+[docs/slo.md](docs/slo.md).
+
+## Run it in containers
+
+You need only Docker. This starts all services, the databases and the monitoring:
+
+```bash
+export JWT_SECRET=$(openssl rand -hex 32)
+docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build --wait
+```
+
+| What | Where |
+| --- | --- |
+| API and its description | http://localhost:8000/docs |
+| Live updates | ws://localhost:8001 |
+| Grafana dashboard | http://localhost:3000 |
+| Prometheus and alerts | http://localhost:9090 |
+| Traces, one for each bid | http://localhost:16686 |
+
+## Run it for development
 
 You need Python 3.12 and Docker.
 
@@ -75,7 +116,14 @@ The load test puts 5,000 watchers on one auction and floods it with bids for its
 MINUTES=5 WATCHERS=5000 PEAK=60 SPIKE=1500 load/flood.sh flood
 ```
 
-These tests use their own Postgres database (`auction_test`) and Redis database (15). Set
+The chaos test kills the process that handles the bids, again and again, while people bid. Then it
+checks that every accepted bid was saved exactly once. The platform must run in containers:
+
+```bash
+python -m chaos.kill_sequencer
+```
+
+The tests use their own Postgres database (`auction_test`) and Redis database (15). Set
 `TEST_DATABASE_URL` or `TEST_REDIS_URL` to use other servers.
 
 ## Rules worth knowing
@@ -108,11 +156,25 @@ app/
   infra/     database, Redis, Kafka, settings, security
   workers/   background processes
   gateway.py the one entry point in front of the modules
+chaos/       kills the bid sequencer during live auctions
+docker/      one Dockerfile for each service
+k8s/         Kubernetes manifests, scaling by Kafka lag
 load/        load tests and benchmarks, with their results
+observability/  Prometheus, alerts and the Grafana dashboard
+terraform/   the cloud infrastructure on AWS
 tests/
 ```
 
-How parallel bids are handled, with a benchmark of the three strategies, is in
-[docs/concurrency.md](docs/concurrency.md). Events, modules and the escrow saga are in
-[docs/decoupling.md](docs/decoupling.md). Live updates, overload, the replica and search are in
-[docs/scale.md](docs/scale.md). Measurements are in [docs/perf.md](docs/perf.md). Problems found while building are recorded in [FAILURE_LOG.md](FAILURE_LOG.md).
+## Read more
+
+| Topic | Where |
+| --- | --- |
+| Parallel bids, and three ways to handle them | [docs/concurrency.md](docs/concurrency.md) |
+| Events, modules and the escrow saga | [docs/decoupling.md](docs/decoupling.md) |
+| Live updates, overload, the replica and search | [docs/scale.md](docs/scale.md) |
+| Measurements of queries and the cache | [docs/perf.md](docs/perf.md) |
+| Service-level goals and alerts | [docs/slo.md](docs/slo.md) |
+| What to do when something breaks | [docs/runbook.md](docs/runbook.md) |
+| Kubernetes | [k8s/README.md](k8s/README.md) |
+| Terraform | [terraform/README.md](terraform/README.md) |
+| Problems found while building | [FAILURE_LOG.md](FAILURE_LOG.md) |
