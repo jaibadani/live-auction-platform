@@ -10,7 +10,7 @@ decoupling, scale, and operations.
 | --- | --- | --- |
 | 1 | Model and logic | done |
 | 2 | Single-service performance | done |
-| 3 | Concurrency and consistency | not started |
+| 3 | Concurrency and consistency | done |
 | 4 | Decoupling | not started |
 | 5 | Scale | not started |
 | 6 | Operate | not started |
@@ -36,6 +36,13 @@ pytest tests/unit -q   # pure rules, no services needed
 pytest tests/api tests/integration -q   # needs docker compose up
 ```
 
+The concurrency tests fire 1,000 bids at one auction with each strategy. Run them several times,
+because a race may not show up every time:
+
+```bash
+pytest tests/concurrency -q --count=5
+```
+
 These tests use their own Postgres database (`auction_test`) and Redis database (15). Set
 `TEST_DATABASE_URL` or `TEST_REDIS_URL` to use other servers.
 
@@ -51,6 +58,7 @@ These tests use their own Postgres database (`auction_test`) and Redis database 
 - Lists return `next_cursor`. Pass it back as `cursor` to get the next page.
 - Bidding is limited per user and per IP address. Over the limit, the reply is 429 with
   `Retry-After`. If Redis is down, the limit is off and bidding goes on.
+- A bid in the last 30 seconds extends the auction by 30 seconds, by at most 10 minutes in all.
 - Sellers cannot bid on their own auctions. Only an admin can cancel an auction with bids.
 
 ## Layout
@@ -64,4 +72,5 @@ app/
 tests/
 ```
 
-Measurements are in [docs/perf.md](docs/perf.md). Problems found while building are recorded in [FAILURE_LOG.md](FAILURE_LOG.md).
+How parallel bids are handled, with a benchmark of the three strategies, is in
+[docs/concurrency.md](docs/concurrency.md). Measurements are in [docs/perf.md](docs/perf.md). Problems found while building are recorded in [FAILURE_LOG.md](FAILURE_LOG.md).

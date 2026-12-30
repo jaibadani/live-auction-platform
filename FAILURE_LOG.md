@@ -144,3 +144,25 @@ connections, three times. Amounts were spread from 1,000 to 20,900 in steps of 1
 - **Lesson:** `FOR UPDATE` protects the row it locks, not the whole query. This was found by
   reasoning about the query, then proved by a test that holds the lock on purpose. Random
   parallel load would rarely hit it.
+
+### 3.3 "1,000 parallel bids" that were really 15
+
+- **Symptom:** none, which was the problem. The first version of the load test used 100 threads
+  but the default connection pool, which holds 5 connections plus 10 extra.
+- **Cause:** 85 of the 100 threads were waiting for a connection, not competing for the
+  auction.
+- **Fix:** the test has its own pool of 60 connections. To check that the test can fail, the row
+  lock was removed on purpose. The test then failed at once with a duplicate sequence number.
+- **Lesson:** find the narrowest point before trusting a concurrency test, and break the code
+  once to see the test fail.
+
+### 3.4 The row lock is slowest for the bids that lose
+
+- **Symptom:** in the benchmark, 36 bidders on one auction got 343 answers per second with the
+  row lock, and only 14 accepted bids per second. The Lua strategy accepted 349.
+- **Cause:** every bid waits for the lock, also a bid that is already too low. A reply took about
+  100 ms, so bidders reacted to an old price and were refused again.
+- **Fix:** none in the default strategy. Correctness did not suffer, and the numbers are the
+  reason the other two strategies exist. See `docs/concurrency.md`.
+- **Lesson:** latency changes behaviour. Slow replies do not only delay bids, they make most of
+  them useless.
