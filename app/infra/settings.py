@@ -9,11 +9,16 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://auction:auction@localhost:5432/auction"
+    # A copy of the database for lists that may be a moment old. Empty: use the main one.
+    replica_url: str = ""
     db_pool_size: int = Field(default=10, ge=1)
     db_max_overflow: int = Field(default=20, ge=0)
     redis_url: str = "redis://localhost:6379/0"
     kafka_bootstrap: str = "localhost:9092"
-    # Put in front of every topic, group and transaction name. Tests use it to stay apart.
+    search_url: str = "http://localhost:9200"
+    search_index: str = "items"
+    # Put in front of every Kafka topic, group and transaction, and every Redis channel, so
+    # that several installations (or tests) can share a server.
     kafka_prefix: str = ""
     # Modules served by this process, as a JSON list. Empty means all of them.
     modules: list[str] = []

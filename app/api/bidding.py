@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 
-from app.api.deps import ClockDep, Cursor, Db, IngestDep, Limit, LimitedBuyer
+from app.api.deps import ClockDep, Cursor, IngestDep, Limit, LimitedBuyer, ReadDb
 from app.api.schemas import BidIn, BidPage, BidResultOut, ProxyIn
 from app.domain.placement import BidCommand
 from app.services import bidding
@@ -46,5 +46,5 @@ def _respond(reply: Reply) -> JSONResponse:
 
 
 @router.get("/{auction_id}/bids")
-def history(auction_id: int, db: Db, limit: Limit = 20, cursor: Cursor = None) -> BidPage:
+def history(auction_id: int, db: ReadDb, limit: Limit = 20, cursor: Cursor = None) -> BidPage:
     return bidding.bid_history(db, auction_id, limit, cursor)

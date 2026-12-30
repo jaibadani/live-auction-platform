@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.infra.cache import Cache
 from app.infra.clock import Clock, get_clock
-from app.infra.db import get_session
+from app.infra.db import get_read_session, get_session
 from app.infra.models import Role
 from app.infra.ratelimit import Bucket, RateLimiter
 from app.infra.redis import get_redis
@@ -61,6 +61,8 @@ async def _ingest(request: Request) -> Ingest:
 Limit = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query(max_length=200, description="`next_cursor` of a page")]
 Db = Annotated[Session, Depends(get_session)]
+# May lag behind by a moment. Never use it to decide something.
+ReadDb = Annotated[Session, Depends(get_read_session)]
 ItemCache = Annotated[Cache, Depends(get_item_cache)]
 IngestDep = Annotated[Ingest, Depends(_ingest)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
