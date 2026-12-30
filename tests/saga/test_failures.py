@@ -93,7 +93,7 @@ def delivered(sale, **faults):
 def test_dispute_after_confirming_is_too_late(sale):
     delivered(sale)
     reply = sale.buyer.post(f"/auctions/{sale.id}/dispute", {"reason": "changed my mind"})
-    assert (reply.status_code, reply.json()["code"]) == (409, "illegal_escrow_step")
+    assert (reply.status_code, reply.json()["error"]) == (409, "illegal_escrow_step")
 
 
 @pytest.mark.parametrize("fault", ["before", "after"])

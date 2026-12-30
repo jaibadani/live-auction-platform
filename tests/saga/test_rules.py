@@ -5,7 +5,7 @@ import pytest
 from app.domain.saga import FINAL, NEXT, IllegalSignal, SagaState, Signal, advance
 
 
-@pytest.mark.parametrize(("state", "signal"), product(SagaState, Signal))
+@pytest.mark.parametrize(("state", "signal"), list(product(SagaState, Signal)))
 def test_every_combination(state, signal):
     if (state, signal) in NEXT:
         assert advance(state, signal) is NEXT[state, signal]
