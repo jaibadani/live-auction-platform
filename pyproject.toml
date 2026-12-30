@@ -1,0 +1,41 @@
+[project]
+name = "live-auction-platform"
+version = "0.1.0"
+description = "A live auction platform, built up one tier at a time."
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.170",
+  "uvicorn[standard]>=0.58",
+  "sqlalchemy>=2.1",
+  "alembic>=1.20",
+  "psycopg[binary]>=3.3",
+  "pydantic>=2.14",
+  "pydantic-settings>=2.16",
+  "email-validator>=2.4",
+  "pyjwt>=2.15",
+  "argon2-cffi>=25.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9.2", "pytest-repeat>=0.9", "httpx>=0.29", "ruff>=0.17"]
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# FastAPI's Depends() in defaults is the documented style.
+ignore = ["B008"]
