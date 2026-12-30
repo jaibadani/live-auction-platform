@@ -14,7 +14,17 @@ from fastapi import APIRouter, FastAPI
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.api import accounts, auctions, bidding, catalog, errors, escrow, live, notifications
+from app.api import (
+    accounts,
+    auctions,
+    bidding,
+    catalog,
+    errors,
+    escrow,
+    live,
+    notifications,
+    search,
+)
 from app.infra.settings import get_settings
 from app.services.bidding import create_ingest
 
@@ -26,6 +36,7 @@ MODULES: dict[str, APIRouter] = {
     "escrow": escrow.router,
     "live": live.router,
     "notifications": notifications.router,
+    "search": search.router,
 }
 
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")

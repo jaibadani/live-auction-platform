@@ -5,11 +5,13 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 AUCTION_EVENTS = "auction-events"
+CATALOG_EVENTS = "catalog-events"
 
 BID_PLACED = "BidPlaced"
 AUCTION_EXTENDED = "AuctionExtended"
 AUCTION_CLOSED = "AuctionClosed"
 AUCTION_CANCELLED = "AuctionCancelled"
+ITEM_SAVED = "ItemSaved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,3 +66,17 @@ def auction_closed(
 
 def auction_cancelled(auction_id: int, at: datetime) -> Event:
     return _auction_event(AUCTION_CANCELLED, auction_id, at)
+
+
+def item_saved(
+    *, item_id: int, version: int, seller_id: int, title: str, description: str, at: datetime
+) -> Event:
+    """Carries the whole item, so that a reader needs no access to our database."""
+    data = {
+        "item_id": item_id,
+        "version": version,
+        "seller_id": seller_id,
+        "title": title,
+        "description": description,
+    }
+    return Event(ITEM_SAVED, CATALOG_EVENTS, str(item_id), data, at)

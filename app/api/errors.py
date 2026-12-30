@@ -17,6 +17,7 @@ from app.services.errors import (
 )
 from app.services.idempotency import KeyReused
 from app.services.replies import error_body
+from app.services.search import SearchUnavailable
 
 STATUS: dict[type[Exception], int] = {
     DomainError: 409,
@@ -28,6 +29,7 @@ STATUS: dict[type[Exception], int] = {
     BidConflict: 503,
     BiddingUnavailable: 503,
     Overloaded: 503,
+    SearchUnavailable: 503,
     OutcomeUnknown: 504,
     ServiceError: 400,
 }

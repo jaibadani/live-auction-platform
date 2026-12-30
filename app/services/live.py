@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.domain.placement import AuctionState
 from app.infra.models import Auction
 from app.infra.redis import get_redis
+from app.infra.settings import get_settings
 
 log = logging.getLogger(__name__)
 _PENDING = "live_updates"
@@ -37,7 +38,9 @@ class LiveUpdate:
 
 
 def channel(auction_id: int) -> str:
-    return f"live:{auction_id}"
+    # Pub/Sub ignores the database number of Redis. Without the prefix, two installations on
+    # one server would see each other's updates.
+    return f"{get_settings().kafka_prefix}live:{auction_id}"
 
 
 def of_state(auction_id: int, state: AuctionState) -> LiveUpdate:

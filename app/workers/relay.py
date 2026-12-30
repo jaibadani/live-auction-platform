@@ -26,7 +26,7 @@ from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.domain.events import AUCTION_EVENTS
+from app.domain.events import AUCTION_EVENTS, CATALOG_EVENTS
 from app.infra import kafka
 from app.infra.db import get_engine, get_sessionmaker
 from app.infra.models import OutboxEvent, outbox_batch
@@ -179,7 +179,7 @@ class OutboxRelay:
 
 
 def run(stop: threading.Event, poll_seconds: float = 0.05) -> None:
-    kafka.ensure_topics(AUCTION_EVENTS)
+    kafka.ensure_topics(AUCTION_EVENTS, CATALOG_EVENTS)
     # A standby waits here until the active relay's connection ends.
     with get_engine().connect() as connection:
         locked = text("SELECT pg_try_advisory_lock(:id)")

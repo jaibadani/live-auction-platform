@@ -176,3 +176,14 @@ class EscrowOut(Out):
     amount: int
     state: SagaState
     history: list[dict]
+
+
+class FoundItem(BaseModel):
+    item_id: int
+    seller_id: int
+    title: str
+    description: str
+
+
+class FoundItems(BaseModel):
+    items: list[FoundItem]

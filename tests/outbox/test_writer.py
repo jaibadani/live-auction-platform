@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
+from app.domain.events import AUCTION_EVENTS
 from app.domain.placement import BidCommand
 from app.infra.models import OutboxEvent, Role
 from app.services import outbox
@@ -18,7 +19,9 @@ STRATEGIES = ["pessimistic", "optimistic", "lua"]
 def events(db):
     def read():
         db.rollback()
-        rows = db.scalars(select(OutboxEvent).order_by(OutboxEvent.id))
+        rows = db.scalars(
+            select(OutboxEvent).where(OutboxEvent.topic == AUCTION_EVENTS).order_by(OutboxEvent.id)
+        )
         return [(row.type, row.payload) for row in rows]
 
     return read
