@@ -24,6 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.auction import AuctionStatus
+from app.domain.saga import SagaState
 
 
 class Role(StrEnum):
@@ -93,13 +94,22 @@ class Auction(Base):
         CheckConstraint(
             "(current_price IS NULL) = (high_bidder_id IS NULL)", name="price_has_bidder"
         ),
-        # An item can be listed again only after its previous auction was cancelled.
+        # An item can be listed again only after its auction was cancelled or got no bids.
         Index(
             "uq_auctions_item_id_active",
             "item_id",
             unique=True,
-            postgresql_where=text("status <> 'cancelled'"),
+            postgresql_where=text(
+                "status <> 'cancelled' AND NOT (status = 'closed' AND current_price IS NULL)"
+            ),
         ),
+        # What the schedule worker looks for.
+        Index(
+            "ix_auctions_to_close",
+            "end_time",
+            postgresql_where=text("status IN ('live', 'extended')"),
+        ),
+        Index("ix_auctions_to_open", "start_time", postgresql_where=text("status = 'scheduled'")),
         # `id` is last in each paging index so that rows with equal times keep a fixed order.
         Index("ix_auctions_category_end_time", "category", "end_time", "id"),
         Index("ix_auctions_end_time", "end_time", "id"),
@@ -243,3 +253,35 @@ class Notification(Base):
     kind: Mapped[str] = mapped_column(String(50))
     data: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime]
+
+
+class EscrowSaga(Base):
+    """How far the payment of one auction has come. See app.domain.saga."""
+
+    __tablename__ = "escrow_sagas"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount_positive"),
+        Index(
+            "ix_escrow_sagas_due",
+            "due_at",
+            postgresql_where=text("state NOT IN ('completed', 'refunded', 'failed')"),
+        ),
+    )
+
+    auction_id: Mapped[int] = mapped_column(
+        ForeignKey("auctions.id"), primary_key=True, autoincrement=False
+    )
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    seller_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    amount: Mapped[int]
+    state: Mapped[SagaState] = mapped_column(_enum(SagaState, "state"))
+    # Raised by every change, so that a worker that was overtaken cannot save its result.
+    version: Mapped[int] = mapped_column(default=0)
+    attempts: Mapped[int] = mapped_column(default=0)  # failed tries of the current step
+    # When the worker looks at it again: a retry, a deadline, or the end of a worker's claim.
+    due_at: Mapped[datetime]
+    needs_attention: Mapped[bool] = mapped_column(default=False)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, contains_eager
 
 from app.domain import events
 from app.domain.auction import BIDDABLE, AuctionStatus, transition
+from app.domain.errors import IllegalTransition
 from app.infra.models import Auction, Bid, Role
 from app.infra.security import Principal
 from app.services import outbox
@@ -77,17 +78,22 @@ def list_auctions(
     return to_page(session.scalars(query).all(), limit, "end_time")
 
 
-def _owned(session: Session, auction_id: int, who: Principal, *, lock: bool = True) -> Auction:
-    """Load the auction. With `lock`, bids and other changes wait until we commit."""
+def _owned(
+    session: Session, auction_id: int, who: Principal | None, *, lock: bool = True
+) -> Auction:
+    """Load the auction. With `lock`, bids and other changes wait until we commit.
+
+    `who` is None when the system itself acts.
+    """
     if lock:
         session.execute(select(Auction.id).where(Auction.id == auction_id).with_for_update())
     auction = get_auction(session, auction_id)
-    if auction.item.seller_id != who.user_id and who.role is not Role.ADMIN:
+    if who and auction.item.seller_id != who.user_id and who.role is not Role.ADMIN:
         raise Forbidden("this auction belongs to another seller")
     return auction
 
 
-def start(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
+def start(session: Session, auction_id: int, who: Principal | None, now: datetime) -> Auction:
     """Open an auction now, even if its start time has not come."""
     with get_strategy().exclusive(auction_id):
         auction = _owned(session, auction_id, who)
@@ -100,7 +106,7 @@ def start(session: Session, auction_id: int, who: Principal, now: datetime) -> A
     return auction
 
 
-def close(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
+def close(session: Session, auction_id: int, who: Principal | None, now: datetime) -> Auction:
     def check(auction: Auction) -> None:
         transition(auction.status, AuctionStatus.CLOSED)
         if now < auction.end_time:
@@ -109,12 +115,12 @@ def close(session: Session, auction_id: int, who: Principal, now: datetime) -> A
     return _finish(session, auction_id, who, AuctionStatus.CLOSED, check, now)
 
 
-def cancel(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
+def cancel(session: Session, auction_id: int, who: Principal | None, now: datetime) -> Auction:
     def check(auction: Auction) -> None:
         transition(auction.status, AuctionStatus.CANCELLED)
         if auction.status not in BIDDABLE | {AuctionStatus.SCHEDULED}:
             raise Conflict("a finished auction can only be cancelled through a refund")
-        if auction.current_price is not None and who.role is not Role.ADMIN:
+        if auction.current_price is not None and who and who.role is not Role.ADMIN:
             raise Conflict("only an admin can cancel an auction that has bids")
 
     return _finish(session, auction_id, who, AuctionStatus.CANCELLED, check, now)
@@ -123,7 +129,7 @@ def cancel(session: Session, auction_id: int, who: Principal, now: datetime) -> 
 def _finish(
     session: Session,
     auction_id: int,
-    who: Principal,
+    who: Principal | None,
     target: AuctionStatus,
     check: Callable[[Auction], None],
     now: datetime,
@@ -161,3 +167,38 @@ def _finish(
         outbox.add(session, event)
         session.commit()
     return auction
+
+
+def move(session: Session, auction_id: int, target: AuctionStatus) -> Auction:
+    """Change the status of an auction whose bidding is over. The caller commits."""
+    auction = _owned(session, auction_id, None)
+    auction.status = transition(auction.status, target)
+    auction.version += 1
+    return auction
+
+
+def run_schedule(session: Session, now: datetime, limit: int = 100) -> int:
+    """Open and close every auction whose time has come. Returns how many changed.
+
+    Several workers may do this at once: each change checks the auction again under its lock.
+    """
+    over = select(Auction.id).where(Auction.status.in_(BIDDABLE), Auction.end_time <= now)
+    waiting = select(Auction.id).where(Auction.status == AuctionStatus.SCHEDULED)
+    due = [
+        (close, over.order_by(Auction.end_time)),
+        (start, waiting.where(Auction.start_time <= now, Auction.end_time > now)),
+        # Nobody opened it in time, for example because this worker was down. Cancelling
+        # frees the item for a new auction.
+        (cancel, waiting.where(Auction.end_time <= now)),
+    ]
+    changed = 0
+    for action, query in due:
+        ids = session.scalars(query.limit(limit)).all()
+        session.rollback()
+        for auction_id in ids:
+            try:
+                action(session, auction_id, None, now)
+                changed += 1
+            except (Conflict, IllegalTransition):
+                session.rollback()  # somebody else was faster, or a late bid extended it
+    return changed
