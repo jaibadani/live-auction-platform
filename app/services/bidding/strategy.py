@@ -1,10 +1,11 @@
 """The interface that every way of handling concurrent bids implements."""
 
 from contextlib import AbstractContextManager
+from datetime import timedelta
 from functools import lru_cache
 from typing import Protocol
 
-from app.domain.placement import BidCommand
+from app.domain.placement import AntiSniping, BidCommand
 from app.infra.clock import Clock
 from app.infra.db import get_sessionmaker
 from app.infra.redis import get_redis
@@ -35,13 +36,18 @@ def get_strategy(name: str | None = None) -> BidStrategy:
     from app.services.bidding.optimistic import OptimisticStrategy
     from app.services.bidding.pessimistic import PessimisticStrategy
 
-    sessions = get_sessionmaker()
-    match name or get_settings().bid_strategy:
+    settings, sessions = get_settings(), get_sessionmaker()
+    sniping = AntiSniping(
+        window=timedelta(seconds=settings.anti_snipe_window_seconds),
+        extension=timedelta(seconds=settings.anti_snipe_extension_seconds),
+        max_total=timedelta(seconds=settings.anti_snipe_max_total_seconds),
+    )
+    match name or settings.bid_strategy:
         case "pessimistic":
-            return PessimisticStrategy(sessions)
+            return PessimisticStrategy(sessions, sniping)
         case "optimistic":
-            return OptimisticStrategy(sessions)
+            return OptimisticStrategy(sessions, sniping)
         case "lua":
-            return LuaStrategy(sessions, get_redis())
+            return LuaStrategy(sessions, get_redis(), sniping)
         case other:
             raise ValueError(f"unknown bid strategy: {other}")

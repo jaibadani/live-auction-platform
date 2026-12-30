@@ -5,7 +5,7 @@ way, that the snapshot was still current when the decision is saved.
 """
 
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.domain.auction import AuctionStatus, transition
 from app.domain.bidding import AuctionTerms, Standing, validate_bid, validate_proxy
@@ -28,10 +28,28 @@ class AuctionState:
 
     terms: AuctionTerms
     version: int  # raised by every change
+    original_end: datetime  # before any extension
     last_sequence: int  # position of the newest visible bid; 0 when there is none
     # The leader's own maximum, if they set one. Other maximums never matter: a maximum that
     # is above the current price would have made its owner the leader.
     leader_max: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AntiSniping:
+    """A visible bid in the last `window` moves the end back by `extension`.
+
+    All extensions together never add more than `max_total` to the original end time.
+    """
+
+    window: timedelta = timedelta(seconds=30)
+    extension: timedelta = timedelta(seconds=30)
+    max_total: timedelta = timedelta(minutes=10)
+
+    def extended_end(self, end: datetime, original_end: datetime, now: datetime) -> datetime:
+        if end - now > self.window:
+            return end
+        return max(end, min(end + self.extension, original_end + self.max_total))
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +70,9 @@ class Decision:
         return next((bid for bid in reversed(self.bids) if bid.bidder_id == bidder_id), None)
 
 
-def decide(state: AuctionState, command: BidCommand, now: datetime) -> Decision:
+def decide(
+    state: AuctionState, command: BidCommand, now: datetime, sniping: AntiSniping
+) -> Decision:
     """Apply a command, or raise a BidRejected subclass."""
     terms = open_if_due(state.terms, now)
     bidder, amount = command.bidder_id, command.amount
@@ -83,8 +103,13 @@ def decide(state: AuctionState, command: BidCommand, now: datetime) -> Decision:
     )
     if bids:
         terms = replace(terms, standing=Standing(bids[-1].bidder_id, bids[-1].amount))
+        end = sniping.extended_end(terms.end_time, state.original_end, now)
+        if end > terms.end_time:
+            status = transition(terms.status, AuctionStatus.EXTENDED)
+            terms = replace(terms, end_time=end, status=status)
     leader = limits.get(terms.standing.bidder_id)
-    after = AuctionState(
+    after = replace(
+        state,
         terms=terms,
         version=state.version + 1,
         last_sequence=state.last_sequence + len(bids),

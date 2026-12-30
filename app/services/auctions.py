@@ -39,6 +39,7 @@ def create_auction(
         min_increment=min_increment,
         start_time=start_time,
         end_time=end_time,
+        original_end_time=end_time,
     )
     session.add(auction)
     try:

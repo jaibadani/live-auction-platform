@@ -47,6 +47,7 @@ def read_state(session: Session, auction_id: int, *, lock: bool = False) -> Auct
             standing=standing,
         ),
         version=auction.version,
+        original_end=auction.original_end_time,
         last_sequence=auction.last_sequence,
         leader_max=leader_max,
     )
@@ -57,6 +58,7 @@ def auction_values(state: AuctionState) -> dict:
     standing = state.terms.standing
     return {
         "status": state.terms.status,
+        "end_time": state.terms.end_time,
         "version": state.version,
         "last_sequence": state.last_sequence,
         "current_price": standing.amount if standing else None,

@@ -6,7 +6,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.errors import BidRejected
-from app.domain.placement import BidCommand, decide
+from app.domain.placement import AntiSniping, BidCommand, decide
 from app.infra.clock import Clock
 from app.infra.models import Auction
 from app.services import idempotency
@@ -30,11 +30,13 @@ class OptimisticStrategy:
     def __init__(
         self,
         sessions: sessionmaker[Session],
+        sniping: AntiSniping = AntiSniping(),
         max_attempts: int = 10,
         base_delay: float = 0.002,
         max_delay: float = 0.05,
     ) -> None:
         self._sessions = sessions
+        self._sniping = sniping
         self._max_attempts = max_attempts
         self._base_delay = base_delay
         self._max_delay = max_delay
@@ -58,7 +60,7 @@ class OptimisticStrategy:
                 state = read_state(session, command.auction_id)
                 now = clock()
                 try:
-                    decision = decide(state, command, now)
+                    decision = decide(state, command, now, self._sniping)
                 except BidRejected as exc:
                     # Correct for the version we read, and nothing is written.
                     return rejected(exc)

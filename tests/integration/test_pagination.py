@@ -32,6 +32,7 @@ def add_auctions(db, seller, end_times, category="books"):
             min_increment=100,
             start_time=NOW - timedelta(days=1),
             end_time=end_time,
+            original_end_time=end_time,
         )
         for item, end_time in zip(items, end_times, strict=True)
     ]

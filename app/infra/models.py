@@ -110,7 +110,8 @@ class Auction(Base):
     starting_price: Mapped[int]
     min_increment: Mapped[int]
     start_time: Mapped[datetime]
-    end_time: Mapped[datetime]
+    end_time: Mapped[datetime]  # moves when a late bid extends the auction
+    original_end_time: Mapped[datetime]
     # The winning bid, copied here so reading an auction does not scan its bids.
     current_price: Mapped[int | None]
     high_bidder_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

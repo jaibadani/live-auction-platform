@@ -39,5 +39,6 @@ def decided(command: BidCommand, decision: Decision, bid_ids: dict[int, int]) ->
         "sequence": own.sequence if own else None,
         "leading": standing.bidder_id == command.bidder_id,
         "current_price": standing.amount,
+        "end_time": decision.state.terms.end_time.isoformat(),
     }
     return Reply(200 if command.is_proxy else 201, body)

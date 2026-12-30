@@ -111,6 +111,7 @@ class AuctionOut(Out):
     min_increment: int
     start_time: datetime
     end_time: datetime
+    original_end_time: datetime
     current_price: int | None
     high_bidder_id: int | None
 
@@ -133,7 +134,8 @@ class BidResultOut(Out):
     bid_id: int | None
     sequence: int | None
     leading: bool
-    current_price: int | None
+    current_price: int
+    end_time: datetime
 
 
 class BidOut(Out):

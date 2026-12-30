@@ -4,7 +4,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.errors import BidRejected
-from app.domain.placement import BidCommand, decide
+from app.domain.placement import AntiSniping, BidCommand, decide
 from app.infra.clock import Clock
 from app.infra.models import Auction
 from app.services import idempotency
@@ -17,8 +17,11 @@ class PessimisticStrategy:
 
     name = "pessimistic"
 
-    def __init__(self, sessions: sessionmaker[Session]) -> None:
+    def __init__(
+        self, sessions: sessionmaker[Session], sniping: AntiSniping = AntiSniping()
+    ) -> None:
         self._sessions = sessions
+        self._sniping = sniping
 
     def exclusive(self, auction_id: int) -> AbstractContextManager[None]:
         return nullcontext()  # the row lock taken by the change is enough
@@ -32,7 +35,7 @@ class PessimisticStrategy:
                 # reached the front of the queue after the end is too late.
                 now = clock()
                 try:
-                    decision = decide(state, command, now)
+                    decision = decide(state, command, now, self._sniping)
                 except BidRejected as exc:
                     return rejected(exc)
                 session.execute(

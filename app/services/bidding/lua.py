@@ -9,14 +9,15 @@ acknowledged only after it is committed there.
 * Accepted bids can reach Postgres out of order. Each carries the sequence and version that
   Redis gave it. The auction row only ever moves to a higher version, and the unique
   constraint on (auction_id, sequence) stops two bids from taking one position.
-* The script handles a bid by hand when no private maximum is involved, which is the common
-  case. Everything else is decided by the domain layer and saved with a compare-and-set on
-  the version.
+* The script handles a bid by hand when no private maximum is involved and the auction is not
+  about to end, which is the common case. Everything else is decided by the domain layer and
+  saved with a compare-and-set on the version.
 """
 
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from redis import Redis, RedisError
@@ -28,6 +29,7 @@ from app.domain.auction import BIDDABLE, AuctionStatus
 from app.domain.bidding import AuctionTerms, Standing
 from app.domain.errors import AuctionNotLive, BidRejected, BidTooLow
 from app.domain.placement import (
+    AntiSniping,
     AuctionState,
     BidCommand,
     Decision,
@@ -45,15 +47,15 @@ from app.services.replies import Reply, decided, rejected
 _STATE_TTL = 86_400  # seconds since the last accepted bid
 _FENCE_TTL = 10  # a closing process that dies must not block the auction for longer
 
-# KEYS[1] state. ARGV: bidder, amount, now (microseconds).
+# KEYS[1] state. ARGV: bidder, amount, now, anti-sniping window (both in microseconds).
 # Returns {'ok', field, value, ...}, {'low', minimum}, {'missing'} or {'slow'}.
 _PLACE = """
 local key, bidder, amount, now = KEYS[1], ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3])
 local s = redis.call('HMGET', key, 'status', 'end', 'seller', 'leader_max', 'price',
                      'starting', 'increment')
 if not s[1] then return {'missing'} end
-if (s[1] ~= 'live' and s[1] ~= 'extended') or now >= tonumber(s[2]) or bidder == s[3]
-   or s[4] ~= '' then
+if (s[1] ~= 'live' and s[1] ~= 'extended') or bidder == s[3] or s[4] ~= ''
+   or now >= tonumber(s[2]) - tonumber(ARGV[4]) then
   return {'slow'}
 end
 local minimum = tonumber(s[6])
@@ -95,10 +97,15 @@ class LuaStrategy:
     name = "lua"
 
     def __init__(
-        self, sessions: sessionmaker[Session], redis: Redis, max_attempts: int = 20
+        self,
+        sessions: sessionmaker[Session],
+        redis: Redis,
+        sniping: AntiSniping = AntiSniping(),
+        max_attempts: int = 20,
     ) -> None:
         self._sessions = sessions
         self._redis = redis
+        self._sniping = sniping
         self._max_attempts = max_attempts
         self._place = redis.register_script(_PLACE)
         self._swap = redis.register_script(_SWAP)
@@ -168,7 +175,8 @@ class LuaStrategy:
         """Accept the bid in Redis, or raise a BidRejected subclass."""
         key = _key(command.auction_id)
         if not command.is_proxy:
-            args = [command.bidder_id, command.amount, _micros(now)]
+            window = self._sniping.window // _MICROSECOND
+            args = [command.bidder_id, command.amount, _micros(now), window]
             verdict, *rest = self._place([key], args)
             if verdict == "low":
                 raise BidTooLow(command.amount, int(rest[0]))
@@ -187,7 +195,7 @@ class LuaStrategy:
         state = _parse(fields)
         if state.terms.status not in BIDDABLE:
             raise AuctionNotLive(state.terms.status)
-        decision = decide(state, command, now)
+        decision = decide(state, command, now, self._sniping)
         if not self._swap([key], [state.version, _STATE_TTL, *_fields(decision.state)]):
             raise _Retry
         return decision
@@ -226,13 +234,11 @@ class LuaStrategy:
             terms = open_if_due(state.terms, now)
             if terms.status not in BIDDABLE or now >= terms.end_time:
                 try:
-                    decide(state, command, now)
+                    decide(state, command, now, self._sniping)
                 except BidRejected as exc:
                     return rejected(exc)
             if terms.status is not state.terms.status:
-                state = AuctionState(
-                    terms, state.version + 1, state.last_sequence, state.leader_max
-                )
+                state = replace(state, terms=terms, version=state.version + 1)
                 session.execute(
                     update(Auction)
                     .where(Auction.id == command.auction_id)
@@ -283,6 +289,7 @@ def _fields(state: AuctionState) -> list[str | int]:
         "status": terms.status.value,
         "start": _micros(terms.start_time),
         "end": _micros(terms.end_time),
+        "original_end": _micros(state.original_end),
         "starting": terms.starting_price,
         "increment": terms.min_increment,
         "price": standing.amount if standing else "",
@@ -309,6 +316,7 @@ def _parse(fields: dict[str, str]) -> AuctionState:
             standing=standing,
         ),
         version=int(fields["version"]),
+        original_end=_time(fields["original_end"]),
         last_sequence=int(fields["sequence"]),
         leader_max=int(fields["leader_max"]) if fields["leader_max"] else None,
     )
