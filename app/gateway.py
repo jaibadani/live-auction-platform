@@ -7,13 +7,17 @@ run bidding on machines of its own, without a change in the modules or in the cl
 
 import json
 import re
+import time
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from opentelemetry import trace
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -28,7 +32,8 @@ from app.api import (
     notifications,
     search,
 )
-from app.infra import telemetry
+from app.infra import metrics, telemetry
+from app.infra.db import get_session
 from app.infra.settings import get_settings
 from app.services.bidding import Overloaded, create_ingest
 from app.services.replies import error_body
@@ -92,7 +97,21 @@ class Admission:
             bid = self._BID.fullmatch(scope["path"])
         if bid is None:
             return await self._app(scope, receive, send)
-        auction = bid[1]
+        auction, started, status = bid[1], time.perf_counter(), 500
+
+        async def send_and_note(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        try:
+            await self._limited(auction, scope, receive, send_and_note)
+        finally:
+            seconds = time.perf_counter() - started
+            metrics.BID_SECONDS.labels(metrics.outcome_of(status)).observe(seconds)
+
+    async def _limited(self, auction: str, scope: Scope, receive: Receive, send: Send) -> None:
         if self._total >= self._limit or self._active[auction] >= self._auction_limit:
             headers = [
                 (b"content-type", b"application/json"),
@@ -102,11 +121,13 @@ class Admission:
             await send({"type": "http.response.start", "status": 503, "headers": headers})
             return await send({"type": "http.response.body", "body": self._BODY})
         self._total += 1
+        metrics.BIDS_ACTIVE.inc()
         self._active[auction] += 1
         try:
             await self._app(scope, receive, send)
         finally:
             self._total -= 1
+            metrics.BIDS_ACTIVE.dec()
             self._active[auction] -= 1
             if not self._active[auction]:
                 del self._active[auction]
@@ -123,6 +144,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     telemetry.setup("api")
+    metrics.serve()
     app = FastAPI(
         title="Live Auction Platform",
         lifespan=_lifespan,
@@ -149,6 +171,13 @@ def create_app() -> FastAPI:
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict[str, str]:
+        """The process answers."""
         return {"status": "ok"}
+
+    @app.get("/readyz", tags=["ops"])
+    def readyz(db: Annotated[Session, Depends(get_session)]) -> dict[str, str]:
+        """The process can do its work. Most requests need no Redis, so it is not checked."""
+        db.execute(text("SELECT 1"))
+        return {"status": "ready"}
 
     return app

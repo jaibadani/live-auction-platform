@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2", "pytest-repeat>=0.9", "pytest-timeout>=2.4", "httpx>=0.29", "ruff>=0.17", "websockets>=17"]
+dev = ["pytest>=9.2", "pytest-repeat>=0.9", "pytest-timeout>=2.4", "httpx>=0.29", "ruff>=0.17", "websockets>=17", "pyyaml>=6"]
 
 [build-system]
 requires = ["setuptools>=80"]

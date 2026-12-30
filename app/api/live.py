@@ -1,9 +1,11 @@
 import asyncio
+import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from app.api.hub import Hub, Room
+from app.infra import metrics
 from app.infra.db import get_sessionmaker
 from app.infra.settings import get_settings
 from app.services import live
@@ -57,8 +59,10 @@ async def _send(socket: WebSocket, room: Room) -> None:
         while True:
             while room.version == sent:
                 await room.changed.wait()
-            sent = room.version
+            first, sent, sent_at = sent < 0, room.version, room.sent_at
             await socket.send_text(room.text)
+            if not first:  # the first one is the state on arrival, which may be old
+                metrics.BROADCAST_SECONDS.observe(max(0, time.time() - sent_at))
             await asyncio.sleep(pause)
     except (WebSocketDisconnect, RuntimeError):
         pass  # the watcher left while we were sending

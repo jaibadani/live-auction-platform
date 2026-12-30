@@ -18,7 +18,7 @@ from confluent_kafka import Consumer, KafkaException, Message, Producer
 from opentelemetry.trace import SpanKind
 from sqlalchemy.exc import InterfaceError, OperationalError
 
-from app.infra import kafka, telemetry
+from app.infra import health, kafka, metrics, telemetry
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ class EventConsumer:
     def run(self, stop: threading.Event) -> None:
         try:
             while not stop.is_set():
+                health.beat("consumer")
                 self.poll(stop, 0.5)
         finally:
             self._consumer.close()
@@ -92,6 +93,7 @@ class EventConsumer:
                     f"{self._group} {event.type}", kafka.headers(message), SpanKind.CONSUMER
                 ):
                     self._handle(event)
+                self._count("handled")
                 return True
             except Exception as exc:
                 log.warning("%s %s, attempt %s: %r", event.type, event.event_id, attempt, exc)
@@ -100,9 +102,13 @@ class EventConsumer:
                         raise
                     self._bury(message, exc, attempt)
                     return True
+                self._count("retried")
             if stop.wait(self._pause * 2 ** (attempt - 1)):
                 return False
         raise AssertionError("unreachable")
+
+    def _count(self, outcome: str) -> None:
+        metrics.EVENTS.labels(self._group, outcome).inc()
 
     def _bury(self, message: Message, exc: Exception, attempts: int) -> None:
         reason = {
@@ -117,6 +123,7 @@ class EventConsumer:
         # The offset may only be committed once the copy is safe.
         if self._producer.flush(30):
             raise RuntimeError("could not write to the dead-letter topic")
+        self._count("dead_lettered")
         log.error("moved %s to %s", reason["dlq.source"], self._dead_letters)
 
 

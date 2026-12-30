@@ -10,12 +10,14 @@ sent, and then gets the newest. Memory stays flat however slow a watcher is.
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app.infra import metrics
 from app.services import live
 
 log = logging.getLogger(__name__)
@@ -30,14 +32,15 @@ class Room:
     auction_id: int
     version: int = -1
     text: str = ""
+    sent_at: float = 0
     watchers: int = 0
     ready: asyncio.Future | None = None
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
-    def show(self, version: int, text: str) -> None:
+    def show(self, version: int, text: str, sent_at: float) -> None:
         if version <= self.version:
             return  # late or repeated
-        self.version, self.text = version, text
+        self.version, self.text, self.sent_at = version, text, sent_at
         # Wake everybody who waits now. Whoever comes later waits for the next change.
         self.changed.set()
         self.changed = asyncio.Event()
@@ -64,6 +67,7 @@ class Hub:
             room.ready = asyncio.ensure_future(self._open(room))
         room.watchers += 1
         self.watchers += 1
+        metrics.WATCHERS.inc()
         try:
             # A thousand watchers who arrive together share one query.
             await asyncio.shield(room.ready)
@@ -79,6 +83,7 @@ class Hub:
         """Not a coroutine: it must also work while the caller is being cancelled."""
         room.watchers -= 1
         self.watchers -= 1
+        metrics.WATCHERS.dec()
         if room.watchers == 0 and self._rooms.get(room.auction_id) is room:
             del self._rooms[room.auction_id]
             task = asyncio.create_task(self._unsubscribe(room.auction_id))
@@ -111,7 +116,7 @@ class Hub:
     async def _refresh(self, room: Room) -> None:
         update = await self._load(room.auction_id)
         if update:
-            room.show(update.version, update.encode())
+            room.show(update.version, update.encode(), time.time())
 
     async def _listen(self) -> None:
         while True:
@@ -128,7 +133,7 @@ class Hub:
                 text = message["data"]
                 update = json.loads(text)
                 if room := self._rooms.get(update["auction_id"]):
-                    room.show(update["version"], text)
+                    room.show(update["version"], text, update["sent_at"])
 
     async def _resync(self) -> None:
         """Redis Pub/Sub may lose a message. Compare with the database now and then."""

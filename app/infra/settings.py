@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     live_min_interval_ms: int = Field(default=100, ge=0)
     live_resync_seconds: float = Field(default=10, gt=0)
     live_max_watchers: int = Field(default=10_000, ge=1)
+    # Prometheus reads /metrics here, on a port of its own. 0: off.
+    metrics_port: int = Field(default=0, ge=0)
     # No default: a guessable signing key would let anyone mint an admin token.
     jwt_secret: str = Field(min_length=32)
     jwt_ttl_minutes: int = 60

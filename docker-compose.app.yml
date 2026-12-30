@@ -1,0 +1,114 @@
+# The whole platform in containers, with Prometheus, Grafana and Jaeger:
+#   export JWT_SECRET=$(openssl rand -hex 32)
+#   docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build --wait
+#
+# API        http://localhost:8000/docs     Grafana   http://localhost:3000
+# WebSocket  ws://localhost:8001            Jaeger    http://localhost:16686
+#                                           Prometheus http://localhost:9090
+x-service: &service
+  environment: &settings
+    DATABASE_URL: postgresql+psycopg://auction:auction@postgres:5432/auction
+    REPLICA_URL: postgresql+psycopg://auction:auction@postgres-replica:5432/auction
+    REDIS_URL: redis://redis:6379/0
+    KAFKA_BOOTSTRAP: kafka:29092
+    SEARCH_URL: http://opensearch:9200
+    INGEST_MODE: ${INGEST_MODE:-kafka}
+    BID_STRATEGY: ${BID_STRATEGY:-pessimistic}
+    BID_IP_BURST: ${BID_IP_BURST:-100}
+    BID_IP_PER_SECOND: ${BID_IP_PER_SECOND:-50}
+    JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET, for example with openssl rand -hex 32}
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    OTEL_TRACES_SAMPLER: parentbased_traceidratio
+    OTEL_TRACES_SAMPLER_ARG: ${TRACE_SHARE:-1}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  depends_on: &ready
+    migrate: { condition: service_completed_successfully }
+    kafka: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    postgres-replica: { condition: service_healthy }
+
+services:
+  migrate:
+    image: auction-api:1.0.0
+    build: { context: ., dockerfile: docker/api.Dockerfile }
+    command: alembic upgrade head
+    environment: *settings
+    depends_on: { postgres: { condition: service_healthy } }
+
+  api:
+    <<: *service
+    image: auction-api:1.0.0
+    environment:
+      <<: *settings
+      MODULES: '["accounts","catalog","auctions","bidding","escrow","notifications","search"]'
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck: &ready-check
+      test: python -c "import urllib.request as u; u.urlopen('http://localhost:8000/readyz')"
+      interval: 5s
+      retries: 20
+
+  live:
+    <<: *service
+    image: auction-api:1.0.0
+    environment: { <<: *settings, MODULES: '["live"]' }
+    ports: ["127.0.0.1:8001:8000"]
+    healthcheck: *ready-check
+
+  sequencer:
+    <<: *service
+    image: auction-sequencer:1.0.0
+    build: { context: ., dockerfile: docker/sequencer.Dockerfile }
+
+  relay:
+    <<: *service
+    image: auction-relay:1.0.0
+    build: { context: ., dockerfile: docker/relay.Dockerfile }
+
+  notifier:
+    <<: *service
+    image: auction-notifier:1.0.0
+    build: { context: ., dockerfile: docker/notifier.Dockerfile }
+
+  escrow:
+    <<: *service
+    image: auction-escrow:1.0.0
+    build: { context: ., dockerfile: docker/escrow.Dockerfile }
+
+  scheduler:
+    <<: *service
+    image: auction-scheduler:1.0.0
+    build: { context: ., dockerfile: docker/scheduler.Dockerfile }
+
+  indexer:
+    <<: *service
+    image: auction-indexer:1.0.0
+    build: { context: ., dockerfile: docker/indexer.Dockerfile }
+    depends_on: { <<: *ready, opensearch: { condition: service_healthy } }
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    command: --kafka.server=kafka:29092
+    restart: unless-stopped
+    depends_on: { kafka: { condition: service_healthy } }
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes: ["./observability:/etc/prometheus:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment: # local use only: anybody on this machine may look and edit
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+
+  jaeger:
+    image: jaegertracing/jaeger:2.10.0
+    ports: ["127.0.0.1:16686:16686"]
