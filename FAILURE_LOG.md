@@ -47,3 +47,13 @@ Each entry has: **Symptom**, **Cause**, **Fix**, **Lesson**.
 - **Fix:** push with full names: `git push origin refs/heads/tier-1 refs/tags/tier-1`.
 - **Lesson:** a branch and a tag may share a name, but every command that takes a short name
   then has to guess.
+
+### 1.5 Pushing the tag returned HTTP 403
+
+- **Symptom:** branches push normally, but `git push origin refs/tags/tier-1` fails with
+  `HTTP 403`.
+- **Cause:** the build environment's Git gateway accepts branch pushes and refuses tag pushes.
+  It is not a GitHub permission: the same account has admin rights on the repository.
+- **Fix:** none from inside that environment. `scripts/tag_tiers.sh` recreates the tags from
+  the merge commits on `main` and pushes them. Run it once from a normal clone.
+- **Lesson:** find out what the delivery path allows before the process depends on it.
