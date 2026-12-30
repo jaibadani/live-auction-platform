@@ -7,17 +7,7 @@ from app.domain.placement import BidCommand
 from app.infra.clock import Clock
 from app.infra.db import get_sessionmaker
 from app.infra.settings import get_settings
-from app.services.errors import ServiceError
 from app.services.replies import Reply
-
-
-class BidConflict(ServiceError):
-    """Too many writers at once. Nothing was saved, so the client can safely retry."""
-
-    code = "bid_conflict"
-
-    def __init__(self) -> None:
-        super().__init__("too many bids at the same moment; please retry")
 
 
 class BidStrategy(Protocol):
@@ -35,7 +25,8 @@ class BidStrategy(Protocol):
 @lru_cache
 def get_strategy(name: str | None = None) -> BidStrategy:
     """All processes that share a database must use the same strategy."""
+    from app.services.bidding.optimistic import OptimisticStrategy
     from app.services.bidding.pessimistic import PessimisticStrategy
 
-    strategies = {"pessimistic": PessimisticStrategy}
+    strategies = {"pessimistic": PessimisticStrategy, "optimistic": OptimisticStrategy}
     return strategies[name or get_settings().bid_strategy](get_sessionmaker())

@@ -1,6 +1,7 @@
 """Bidding: one command in, one reply out, safe under concurrency."""
 
+from app.services.bidding.errors import BidConflict
 from app.services.bidding.history import bid_history
-from app.services.bidding.strategy import BidConflict, BidStrategy, get_strategy
+from app.services.bidding.strategy import BidStrategy, get_strategy
 
 __all__ = ["BidConflict", "BidStrategy", "bid_history", "get_strategy"]

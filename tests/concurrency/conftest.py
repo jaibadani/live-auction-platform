@@ -3,7 +3,7 @@ import pytest
 from app.infra.db import get_sessionmaker
 from app.services.bidding import get_strategy
 
-STRATEGIES = ["pessimistic"]
+STRATEGIES = ["pessimistic", "optimistic"]
 
 
 @pytest.fixture(params=STRATEGIES)
