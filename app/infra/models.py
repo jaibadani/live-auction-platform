@@ -225,3 +225,21 @@ class OutboxEvent(Base):
     created_at: Mapped[datetime]
     batch_id: Mapped[int | None]  # set when the relay takes the event
     published_at: Mapped[datetime | None]
+
+
+class Notification(Base):
+    """A message for one user, shown in the app."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        # Kafka may deliver an event twice. The user is told once.
+        UniqueConstraint("event_id", "user_id"),
+        Index("ix_notifications_user_id_created_at", "user_id", "created_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    event_id: Mapped[UUID]
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(50))
+    data: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime]

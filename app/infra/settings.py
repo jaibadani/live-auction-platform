@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     kafka_bootstrap: str = "localhost:9092"
     # Put in front of every topic, group and transaction name. Tests use it to stay apart.
     kafka_prefix: str = ""
+    # Modules served by this process, as a JSON list. Empty means all of them.
+    modules: list[str] = []
     item_cache_enabled: bool = True  # turned off only to measure what the cache gains
     item_cache_ttl_seconds: int = Field(default=60, ge=10)
     bid_strategy: Literal["pessimistic", "optimistic", "lua"] = "pessimistic"

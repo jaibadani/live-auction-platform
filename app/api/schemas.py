@@ -150,3 +150,15 @@ class BidOut(Out):
 class BidPage(Out):
     items: list[BidOut]
     next_cursor: str | None
+
+
+class NotificationOut(Out):
+    id: int
+    kind: str
+    data: dict
+    created_at: datetime
+
+
+class NotificationPage(Out):
+    items: list[NotificationOut]
+    next_cursor: str | None

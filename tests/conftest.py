@@ -85,8 +85,8 @@ def redis():
 def client(db, redis, clock):
     from fastapi.testclient import TestClient
 
+    from app.gateway import create_app
     from app.infra.clock import get_clock
-    from app.main import create_app
 
     app = create_app()
     app.dependency_overrides[get_clock] = lambda: clock
