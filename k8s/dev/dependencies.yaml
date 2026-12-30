@@ -1,0 +1,126 @@
+# Postgres, Redis, Kafka and OpenSearch for trying things out. They lose their data when a pod
+# is deleted. In production, use managed services (see terraform/).
+
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: auction }
+spec:
+  selector: { matchLabels: { app: postgres } }
+  strategy: { type: Recreate }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 70, fsGroup: 70, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          args: [-c, max_connections=300]
+          env:
+            - { name: POSTGRES_USER, value: auction }
+            - { name: POSTGRES_PASSWORD, value: auction }
+          ports: [{ containerPort: 5432 }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: auction }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis, namespace: auction }
+spec:
+  selector: { matchLabels: { app: redis } }
+  strategy: { type: Recreate }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 999, fsGroup: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          imagePullPolicy: IfNotPresent
+          args: [redis-server, --save, "", --appendonly, "no"]
+          ports: [{ containerPort: 6379 }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: auction }
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kafka, namespace: auction }
+spec:
+  selector: { matchLabels: { app: kafka } }
+  strategy: { type: Recreate }
+  template:
+    metadata: { labels: { app: kafka } }
+    spec:
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: kafka
+          image: apache/kafka:3.9.1
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka.auction.svc:9092" }
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
+            - { name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0" }
+          ports: [{ containerPort: 9092 }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka, namespace: auction }
+spec:
+  selector: { app: kafka }
+  ports: [{ port: 9092 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: opensearch, namespace: auction }
+spec:
+  selector: { matchLabels: { app: opensearch } }
+  strategy: { type: Recreate }
+  template:
+    metadata: { labels: { app: opensearch } }
+    spec:
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: opensearch
+          image: opensearchproject/opensearch:2.19.1
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: discovery.type, value: single-node }
+            - { name: DISABLE_SECURITY_PLUGIN, value: "true" }
+            - { name: DISABLE_INSTALL_DEMO_CONFIG, value: "true" }
+            - { name: OPENSEARCH_JAVA_OPTS, value: "-Xms512m -Xmx512m" }
+          ports: [{ containerPort: 9200 }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: opensearch, namespace: auction }
+spec:
+  selector: { app: opensearch }
+  ports: [{ port: 9200 }]

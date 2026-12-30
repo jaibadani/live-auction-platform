@@ -1,0 +1,9 @@
+# Settings that are not secret. The addresses are those of k8s/dev; put in your own.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: auction, namespace: auction }
+data:
+  KAFKA_BOOTSTRAP: kafka:9092
+  SEARCH_URL: http://opensearch:9200
+  INGEST_MODE: kafka
+  BID_STRATEGY: pessimistic

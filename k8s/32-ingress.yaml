@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: auction
+  namespace: auction
+  annotations:
+    # A quiet auction sends nothing for a long time. Do not close its connections.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /auctions/[0-9]+/live
+            pathType: ImplementationSpecific
+            backend: { service: { name: live, port: { name: http } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: api, port: { name: http } } }
