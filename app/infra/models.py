@@ -132,6 +132,8 @@ class Bid(Base):
         CheckConstraint("amount > 0", name="amount_positive"),
         # One bid per position, whatever the application does.
         UniqueConstraint("auction_id", "sequence"),
+        # Two bids can never share an amount, so the highest bid is always one bid.
+        UniqueConstraint("auction_id", "amount"),
         Index("ix_bids_auction_id_created_at", "auction_id", "created_at", "id"),
     )
 
