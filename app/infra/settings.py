@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://auction:auction@localhost:5432/auction"
+    redis_url: str = "redis://localhost:6379/0"
     # No default: a guessable signing key would let anyone mint an admin token.
     jwt_secret: str = Field(min_length=32)
     jwt_ttl_minutes: int = 60
