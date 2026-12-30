@@ -17,6 +17,10 @@ dependencies = [
   "redis>=8.2",
   "confluent-kafka>=2.16",
   "opensearch-py>=3.2",
+  "opentelemetry-sdk>=1.46",
+  "opentelemetry-exporter-otlp-proto-http>=1.46",
+  "opentelemetry-instrumentation-redis>=0.67b0",
+  "prometheus-client>=0.27",
 ]
 
 [project.optional-dependencies]
