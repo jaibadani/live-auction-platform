@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from confluent_kafka import Consumer, KafkaException, Message, Producer
+from confluent_kafka import Consumer, KafkaError, KafkaException, Message, Producer
 from opentelemetry.trace import SpanKind
 from sqlalchemy.exc import InterfaceError, OperationalError
 
@@ -25,6 +25,11 @@ log = logging.getLogger(__name__)
 # Not the fault of the event. Dead-lettering everything during an outage would only turn one
 # problem into two, so the worker stops instead and starts again from the last offset.
 OUTAGES = (OperationalError, InterfaceError)
+_MOVING = {
+    KafkaError.REBALANCE_IN_PROGRESS,
+    KafkaError.ILLEGAL_GENERATION,
+    KafkaError.UNKNOWN_MEMBER_ID,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,8 +82,19 @@ class EventConsumer:
             log.warning("kafka: %s", message.error())
             return False
         if self._process(message, stop):
-            self._consumer.commit(message, asynchronous=False)
+            self._save(message)
         return True
+
+    def _save(self, message: Message) -> None:
+        try:
+            self._consumer.commit(message, asynchronous=False)
+        except KafkaException as exc:
+            if exc.args[0].code() not in _MOVING:
+                raise
+            # Another consumer joined or left, and the partitions are being shared out again.
+            # The next saved position covers this one too. If the partition is gone, its new
+            # owner handles this event once more.
+            log.info("position not saved: %s", exc)
 
     def _process(self, message: Message, stop: threading.Event) -> bool:
         """Returns False if we were told to stop first. The event is then read again later."""

@@ -36,7 +36,8 @@ def run(*command: str) -> str:
 
 
 def kill(target: str) -> str:
-    """SIGKILL: no time to finish anything. Then it comes back, as it would in production."""
+    """With Compose: SIGKILL, so no time to finish anything, and then a new start. In Kubernetes:
+    delete a pod with hardly any notice, and the Deployment replaces it."""
     if target == "compose":
         run(*COMPOSE, "kill", "-s", "SIGKILL", "sequencer")
         run(*COMPOSE, "start", "sequencer")
