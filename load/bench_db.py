@@ -26,23 +26,25 @@ INSERT INTO items (seller_id, title, description)
 SELECT 1 + n % 1000, 'Item ' || n, repeat('A long description. ', 100)
 FROM generate_series(1, 200000) n;
 INSERT INTO auctions (item_id, category, status, starting_price, min_increment,
-                      start_time, end_time, current_price, high_bidder_id)
+                      start_time, end_time, original_end_time, current_price,
+                      high_bidder_id, version, last_sequence)
 SELECT n, 'category-' || (n * 7919 % 50), 'live', 1000, 100,
        now() - interval '1 day', now() + n * 7907 % 2592000 * interval '1 second',
-       1000 + 400, 1001 + n % 5000
+       now() + n * 7907 % 2592000 * interval '1 second',
+       1000 + 400, 1001 + n % 5000, 4, 4
 FROM generate_series(1, 200000) n;
 """
 # 4 bids on every auction, and 200,000 more on auction 1.
 SEED_BIDS = """
-INSERT INTO bids (auction_id, bidder_id, amount, is_proxy, created_at)
+INSERT INTO bids (auction_id, bidder_id, amount, is_proxy, created_at, sequence)
 SELECT a, 1001 + (a + k) % 5000, 1000 + k * 100, false,
-       now() - interval '1 day' + (a % 1000 + k * 1000) * interval '1 second'
+       now() - interval '1 day' + (a % 1000 + k * 1000) * interval '1 second', k
 FROM generate_series(1, 200000) a, generate_series(1, 4) k;
-INSERT INTO bids (auction_id, bidder_id, amount, is_proxy, created_at)
+INSERT INTO bids (auction_id, bidder_id, amount, is_proxy, created_at, sequence)
 SELECT 1, 1001 + k % 5000, 2000 + k * 100, false,
-       now() - interval '12 hours' + k * interval '100 milliseconds'
+       now() - interval '12 hours' + k * interval '100 milliseconds', 4 + k
 FROM generate_series(1, 200000) k;
-UPDATE auctions SET current_price = 20002000 WHERE id = 1;
+UPDATE auctions SET current_price = 20002000, last_sequence = 200004 WHERE id = 1;
 """
 
 

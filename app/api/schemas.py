@@ -111,6 +111,7 @@ class AuctionOut(Out):
     min_increment: int
     start_time: datetime
     end_time: datetime
+    original_end_time: datetime
     current_price: int | None
     high_bidder_id: int | None
 
@@ -131,12 +132,15 @@ class ProxyIn(BaseModel):
 class BidResultOut(Out):
     auction_id: int
     bid_id: int | None
+    sequence: int | None
     leading: bool
-    current_price: int | None
+    current_price: int
+    end_time: datetime
 
 
 class BidOut(Out):
     id: int
+    sequence: int
     bidder_id: int
     amount: int
     is_proxy: bool

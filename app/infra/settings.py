@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -8,9 +9,16 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://auction:auction@localhost:5432/auction"
+    db_pool_size: int = Field(default=10, ge=1)
+    db_max_overflow: int = Field(default=20, ge=0)
     redis_url: str = "redis://localhost:6379/0"
     item_cache_enabled: bool = True  # turned off only to measure what the cache gains
     item_cache_ttl_seconds: int = Field(default=60, ge=10)
+    bid_strategy: Literal["pessimistic", "optimistic", "lua"] = "pessimistic"
+    # A bid in the last `window` seconds adds `extension` seconds, up to `max_total` in all.
+    anti_snipe_window_seconds: int = Field(default=30, ge=0)
+    anti_snipe_extension_seconds: int = Field(default=30, ge=0)
+    anti_snipe_max_total_seconds: int = Field(default=600, ge=0)
     # Token buckets for bidding: burst size and tokens per second.
     bid_user_burst: int = Field(default=10, ge=1)
     bid_user_per_second: float = Field(default=5, gt=0)

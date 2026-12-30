@@ -7,15 +7,17 @@ no moment at which the bid exists but the key does not.
 import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict
 from datetime import timedelta
 
 from sqlalchemy import delete, func, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.domain.placement import BidCommand
 from app.infra.models import IdempotencyKey
 from app.services.errors import ServiceError
+from app.services.replies import Reply
 
 
 class KeyReused(ServiceError):
@@ -25,30 +27,21 @@ class KeyReused(ServiceError):
         super().__init__("this Idempotency-Key was already used for a different request")
 
 
-@dataclass(frozen=True, slots=True)
-class Reply:
-    status_code: int
-    body: dict
-    replayed: bool = False
-
-
 def run(
-    session: Session,
-    user_id: int,
-    key: str | None,
-    request: dict,
-    handle: Callable[[], tuple[int, dict]],
+    session: Session, command: BidCommand, key: str | None, handle: Callable[[], Reply]
 ) -> Reply:
     """Call `handle` and commit, or return what it answered last time.
 
     If `handle` raises, nothing is stored and the client may retry with the same key.
     """
     if key is None:
-        reply = Reply(*handle())
+        reply = handle()
         session.commit()
         return reply
 
-    fingerprint = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
+    user_id = command.bidder_id
+    request = json.dumps(asdict(command), sort_keys=True)
+    fingerprint = hashlib.sha256(request.encode()).hexdigest()
     # If another request with this key is still running, Postgres waits here for it to finish.
     claimed = session.scalar(
         insert(IdempotencyKey)
@@ -62,14 +55,14 @@ def run(
             raise KeyReused
         return Reply(stored.status_code, stored.body, replayed=True)
 
-    status_code, body = handle()
+    reply = handle()
     session.execute(
         update(IdempotencyKey)
         .where(IdempotencyKey.user_id == user_id, IdempotencyKey.key == key)
-        .values(status_code=status_code, body=body)
+        .values(status_code=reply.status_code, body=reply.body)
     )
     session.commit()
-    return Reply(status_code, body)
+    return reply
 
 
 def purge(session: Session, older_than: timedelta) -> int:

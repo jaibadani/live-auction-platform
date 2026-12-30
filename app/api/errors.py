@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.domain.errors import DomainError
+from app.services.bidding import BidConflict, BiddingUnavailable
 from app.services.errors import (
     Conflict,
     Forbidden,
@@ -10,6 +11,7 @@ from app.services.errors import (
     ServiceError,
 )
 from app.services.idempotency import KeyReused
+from app.services.replies import error_body
 
 STATUS: dict[type[Exception], int] = {
     DomainError: 409,
@@ -18,6 +20,8 @@ STATUS: dict[type[Exception], int] = {
     Conflict: 409,
     InvalidCredentials: 401,
     KeyReused: 422,
+    BidConflict: 503,
+    BiddingUnavailable: 503,
     ServiceError: 400,
 }
 
@@ -26,13 +30,10 @@ def status_for(exc: Exception) -> int:
     return next(STATUS[kind] for kind in type(exc).__mro__ if kind in STATUS)
 
 
-def error_body(exc: DomainError | ServiceError) -> dict:
-    # The attributes of a domain error (minimum, status, ...) are safe and useful to clients.
-    return {"error": exc.code, "detail": str(exc), **vars(exc)}
-
-
 async def _handle(_: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse(error_body(exc), status_for(exc))
+    code = status_for(exc)
+    headers = {"Retry-After": "1"} if code == 503 else None
+    return JSONResponse(error_body(exc), code, headers)
 
 
 def install(app: FastAPI) -> None:

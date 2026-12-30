@@ -89,3 +89,80 @@ Each entry has: **Symptom**, **Cause**, **Fix**, **Lesson**.
 - **Fix:** send the filter through `params`.
 - **Lesson:** the second category in the test data is what exposed this. With only one
   category, the test would have passed without testing the filter.
+
+## Tier 3
+
+### 3.1 The baseline: how the Tier 2 code fails under parallel bids
+
+Before changing anything, 1,000 bids from 20 users were sent at one auction through 15
+connections, three times. Amounts were spread from 1,000 to 20,900 in steps of 100.
+
+- **Symptom:** in every run about half of the accepted bids were lower than the bid accepted
+  just before them, and one or two amounts were accepted twice.
+
+  | Run | Accepted | Lower than or equal to the previous one | Amounts accepted twice |
+  | --- | --- | --- | --- |
+  | 1 | 44 | 19 | 1 |
+  | 2 | 53 | 22 | 1 |
+  | 3 | 47 | 23 | 2 |
+
+- **Interleaving:** (run 2, bids 2 and 3)
+
+  | Bidder 3 (4,700) | Bidder 8 (3,200) | Auction row |
+  | --- | --- | --- |
+  | reads price 1,000 | | 1,000 |
+  | | reads price 1,000 | 1,000 |
+  | 4,700 is enough: insert, set price 4,700, commit | | 4,700 |
+  | | 3,200 is enough for the price it read: insert, set price 3,200, commit | **3,200** |
+
+- **Cause:** a lost update. The price is read, checked in Python and written back, and nothing
+  makes sure that it is still the same when it is written.
+- **Fix:** the strategies in `app/services/bidding`.
+- **Lesson:** the final price was right in all three runs, because the highest bids were
+  repeated often enough to win in the end. A test that checked only the final price would
+  have passed. The order of the accepted bids is what shows the bug.
+
+### 3.2 A locked read that still returned old data
+
+- **Symptom:** `test_bid_that_waited_sees_the_maximum_set_meanwhile`. Alice set a maximum of
+  5,000 while Bob's bid of 2,000 waited for the row lock. Bob won at 2,000. Alice's proxy
+  should have answered with 2,100.
+- **Interleaving:**
+
+  | Alice | Bob |
+  | --- | --- |
+  | locks the auction row | |
+  | | runs `SELECT auctions JOIN proxy_bids ... FOR UPDATE OF auctions` and waits |
+  | inserts her maximum, commits | |
+  | | gets the lock: the auction row is new, the joined proxy row is still missing |
+  | | decides without Alice's maximum and takes the lead |
+
+- **Cause:** at READ COMMITTED, a statement that waited for a lock re-reads only the locked row.
+  Rows from the other joined tables come from the snapshot taken when the statement began.
+- **Fix:** take the lock in one statement and read in the next. The second statement gets a new
+  snapshot.
+- **Lesson:** `FOR UPDATE` protects the row it locks, not the whole query. This was found by
+  reasoning about the query, then proved by a test that holds the lock on purpose. Random
+  parallel load would rarely hit it.
+
+### 3.3 "1,000 parallel bids" that were really 15
+
+- **Symptom:** none, which was the problem. The first version of the load test used 100 threads
+  but the default connection pool, which holds 5 connections plus 10 extra.
+- **Cause:** 85 of the 100 threads were waiting for a connection, not competing for the
+  auction.
+- **Fix:** the test has its own pool of 60 connections. To check that the test can fail, the row
+  lock was removed on purpose. The test then failed at once with a duplicate sequence number.
+- **Lesson:** find the narrowest point before trusting a concurrency test, and break the code
+  once to see the test fail.
+
+### 3.4 The row lock is slowest for the bids that lose
+
+- **Symptom:** in the benchmark, 36 bidders on one auction got 343 answers per second with the
+  row lock, and only 14 accepted bids per second. The Lua strategy accepted 349.
+- **Cause:** every bid waits for the lock, also a bid that is already too low. A reply took about
+  100 ms, so bidders reacted to an old price and were refused again.
+- **Fix:** none in the default strategy. Correctness did not suffer, and the numbers are the
+  reason the other two strategies exist. See `docs/concurrency.md`.
+- **Lesson:** latency changes behaviour. Slow replies do not only delay bids, they make most of
+  them useless.

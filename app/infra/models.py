@@ -13,7 +13,6 @@ from sqlalchemy import (
     Identity,
     Index,
     MetaData,
-    Sequence,
     String,
     Text,
     UniqueConstraint,
@@ -111,10 +110,15 @@ class Auction(Base):
     starting_price: Mapped[int]
     min_increment: Mapped[int]
     start_time: Mapped[datetime]
-    end_time: Mapped[datetime]
+    end_time: Mapped[datetime]  # moves when a late bid extends the auction
+    original_end_time: Mapped[datetime]
     # The winning bid, copied here so reading an auction does not scan its bids.
     current_price: Mapped[int | None]
     high_bidder_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # Raised by every change. The optimistic strategy uses it to detect a lost race, and a
+    # proxy maximum takes it as its place in line.
+    version: Mapped[int] = mapped_column(default=0)
+    last_sequence: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     item: Mapped[Item] = relationship(lazy="raise")
@@ -126,6 +130,10 @@ class Bid(Base):
     __tablename__ = "bids"
     __table_args__ = (
         CheckConstraint("amount > 0", name="amount_positive"),
+        # One bid per position, whatever the application does.
+        UniqueConstraint("auction_id", "sequence"),
+        # Two bids can never share an amount, so the highest bid is always one bid.
+        UniqueConstraint("auction_id", "amount"),
         Index("ix_bids_auction_id_created_at", "auction_id", "created_at", "id"),
     )
 
@@ -134,10 +142,8 @@ class Bid(Base):
     bidder_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     amount: Mapped[int]
     is_proxy: Mapped[bool] = mapped_column(default=False)
+    sequence: Mapped[int]  # 1, 2, 3, ... within the auction
     created_at: Mapped[datetime]
-
-
-proxy_priority = Sequence("proxy_priority_seq", metadata=Base.metadata)
 
 
 class ProxyBid(Base):
@@ -153,7 +159,8 @@ class ProxyBid(Base):
     auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"))
     bidder_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     max_amount: Mapped[int]
-    # Lower wins a tie. A changed maximum takes a new number and loses its old place.
+    # The auction version at which this maximum was set. Lower wins a tie, so changing a
+    # maximum gives up its old place.
     priority: Mapped[int]
 
 

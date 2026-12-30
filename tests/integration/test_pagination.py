@@ -32,6 +32,7 @@ def add_auctions(db, seller, end_times, category="books"):
             min_increment=100,
             start_time=NOW - timedelta(days=1),
             end_time=end_time,
+            original_end_time=end_time,
         )
         for item, end_time in zip(items, end_times, strict=True)
     ]
@@ -46,7 +47,15 @@ def busy_auction(db, seller, buyer):
     [auction] = add_auctions(db, seller, [NOW + timedelta(hours=1)])
     for n in range(23):
         at = NOW + timedelta(seconds=n // 5)
-        db.add(Bid(auction_id=auction, bidder_id=buyer.id, amount=1000 + n, created_at=at))
+        db.add(
+            Bid(
+                auction_id=auction,
+                bidder_id=buyer.id,
+                amount=1000 + n,
+                sequence=n + 1,
+                created_at=at,
+            )
+        )
         db.flush()
     db.commit()
     return auction
@@ -63,7 +72,9 @@ def test_new_bids_do_not_shift_later_pages(client, db, buyer, busy_auction):
     path = f"/auctions/{busy_auction}/bids"
     first = client.get(path, params={"limit": 10}).json()
     late = NOW + timedelta(minutes=5)
-    db.add(Bid(auction_id=busy_auction, bidder_id=buyer.id, amount=9999, created_at=late))
+    db.add(
+        Bid(auction_id=busy_auction, bidder_id=buyer.id, amount=9999, sequence=24, created_at=late)
+    )
     db.commit()
     second = client.get(path, params={"limit": 10, "cursor": first["next_cursor"]}).json()
     assert [row["id"] for row in second["items"]] == list(range(13, 3, -1))

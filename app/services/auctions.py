@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import datetime
 
 from sqlalchemy import select, tuple_
@@ -5,8 +6,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager
 
 from app.domain.auction import BIDDABLE, AuctionStatus, transition
-from app.infra.models import Auction, Role
+from app.infra.models import Auction, Bid, Role
 from app.infra.security import Principal
+from app.services.bidding import get_strategy
 from app.services.catalog import owned_item
 from app.services.errors import Conflict, Forbidden, NotFound
 from app.services.pagination import Page, decode, to_page
@@ -37,6 +39,7 @@ def create_auction(
         min_increment=min_increment,
         start_time=start_time,
         end_time=end_time,
+        original_end_time=end_time,
     )
     session.add(auction)
     try:
@@ -73,7 +76,11 @@ def list_auctions(
 
 
 def _owned(session: Session, auction_id: int, who: Principal) -> Auction:
-    auction = get_auction(session, auction_id)
+    """Load the auction for a change. Bids and other changes wait until we commit."""
+    query = with_item().where(Auction.id == auction_id).with_for_update(of=Auction)
+    auction = session.scalar(query)
+    if auction is None:
+        raise NotFound("auction")
     if auction.item.seller_id != who.user_id and who.role is not Role.ADMIN:
         raise Forbidden("this auction belongs to another seller")
     return auction
@@ -81,32 +88,61 @@ def _owned(session: Session, auction_id: int, who: Principal) -> Auction:
 
 def start(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
     """Open an auction now, even if its start time has not come."""
-    auction = _owned(session, auction_id, who)
-    auction.status = transition(auction.status, AuctionStatus.LIVE)
-    if now >= auction.end_time:
-        raise Conflict("the end time has already passed")
-    auction.start_time = min(auction.start_time, now)
-    session.commit()
+    with get_strategy().exclusive(auction_id):
+        auction = _owned(session, auction_id, who)
+        auction.status = transition(auction.status, AuctionStatus.LIVE)
+        if now >= auction.end_time:
+            raise Conflict("the end time has already passed")
+        auction.start_time = min(auction.start_time, now)
+        auction.version += 1
+        session.commit()
     return auction
 
 
 def close(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
-    auction = _owned(session, auction_id, who)
-    target = transition(auction.status, AuctionStatus.CLOSED)
-    if now < auction.end_time:
-        raise Conflict("the auction has not ended yet")
-    auction.status = target
-    session.commit()
-    return auction
+    def check(auction: Auction) -> None:
+        transition(auction.status, AuctionStatus.CLOSED)
+        if now < auction.end_time:
+            raise Conflict("the auction has not ended yet")
+
+    return _finish(session, auction_id, who, AuctionStatus.CLOSED, check)
 
 
 def cancel(session: Session, auction_id: int, who: Principal) -> Auction:
-    auction = _owned(session, auction_id, who)
-    target = transition(auction.status, AuctionStatus.CANCELLED)
-    if auction.status not in BIDDABLE | {AuctionStatus.SCHEDULED}:
-        raise Conflict("a finished auction can only be cancelled through a refund")
-    if auction.current_price is not None and who.role is not Role.ADMIN:
-        raise Conflict("only an admin can cancel an auction that has bids")
-    auction.status = target
-    session.commit()
+    def check(auction: Auction) -> None:
+        transition(auction.status, AuctionStatus.CANCELLED)
+        if auction.status not in BIDDABLE | {AuctionStatus.SCHEDULED}:
+            raise Conflict("a finished auction can only be cancelled through a refund")
+        if auction.current_price is not None and who.role is not Role.ADMIN:
+            raise Conflict("only an admin can cancel an auction that has bids")
+
+    return _finish(session, auction_id, who, AuctionStatus.CANCELLED, check)
+
+
+def _finish(
+    session: Session,
+    auction_id: int,
+    who: Principal,
+    target: AuctionStatus,
+    check: Callable[[Auction], None],
+) -> Auction:
+    """Stop the bidding and fix the result."""
+    # Refuse a request that is not allowed before it interrupts anybody's bidding.
+    check(_owned(session, auction_id, who))
+    session.rollback()
+    with get_strategy().exclusive(auction_id):
+        auction = _owned(session, auction_id, who)
+        check(auction)
+        # The stored bids decide the winner, not the copy of the price on the auction row.
+        top = session.execute(
+            select(Bid.bidder_id, Bid.amount)
+            .where(Bid.auction_id == auction_id)
+            .order_by(Bid.amount.desc(), Bid.sequence)
+            .limit(1)
+        ).one_or_none()
+        if top:
+            auction.high_bidder_id, auction.current_price = top
+        auction.status = target
+        auction.version += 1
+        session.commit()
     return auction
