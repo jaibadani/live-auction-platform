@@ -28,6 +28,8 @@ every change:
 - **No queue for each watcher.** A watcher gets the newest version at most every 100 ms
   (`LIVE_MIN_INTERVAL_MS`). In a flood it skips versions instead of falling behind. The complete
   list of bids is at `GET /auctions/{id}/bids`.
+  It may even skip `closed` and see `paid`, so any status other than `live` or `extended` means
+  that the auction is over.
 - **Subscribe first, then read the database.** The other order could miss a change between the
   two. An older `version` than the one already shown is ignored.
 - **Redis Pub/Sub may lose messages**, for example while a connection is down. Every 10 seconds
