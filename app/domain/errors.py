@@ -44,3 +44,13 @@ class SellerCannotBid(BidRejected):
 
     def __init__(self) -> None:
         super().__init__("sellers cannot bid on their own auction")
+
+
+class OutbidByProxy(BidRejected):
+    """The bid only matched an earlier proxy maximum, so the earlier bidder keeps the lead."""
+
+    code = "outbid_by_proxy"
+
+    def __init__(self, current_price: int) -> None:
+        self.current_price = current_price
+        super().__init__(f"an earlier maximum matched this bid; the price is now {current_price}")

@@ -43,10 +43,23 @@ def ensure_open(terms: AuctionTerms, now: datetime) -> None:
         raise AuctionNotLive("ended")
 
 
-def validate_bid(terms: AuctionTerms, bidder_id: int, amount: int, now: datetime) -> None:
-    """Raise a BidRejected subclass if the bid breaks a rule."""
+def _ensure_allowed(terms: AuctionTerms, bidder_id: int, now: datetime) -> None:
     ensure_open(terms, now)
     if bidder_id == terms.seller_id:
         raise SellerCannotBid
+
+
+def validate_bid(terms: AuctionTerms, bidder_id: int, amount: int, now: datetime) -> None:
+    """Raise a BidRejected subclass if the bid breaks a rule."""
+    _ensure_allowed(terms, bidder_id, now)
     if amount < minimum_bid(terms):
         raise BidTooLow(amount, minimum_bid(terms))
+
+
+def validate_proxy(terms: AuctionTerms, bidder_id: int, max_amount: int, now: datetime) -> None:
+    """Like a bid, except that the leader may set any maximum from the current price up."""
+    _ensure_allowed(terms, bidder_id, now)
+    leads = terms.standing is not None and terms.standing.bidder_id == bidder_id
+    floor = terms.standing.amount if leads else minimum_bid(terms)
+    if max_amount < floor:
+        raise BidTooLow(max_amount, floor)

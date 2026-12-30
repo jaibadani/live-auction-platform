@@ -1,0 +1,103 @@
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, contains_eager
+
+from app.domain.auction import BIDDABLE, AuctionStatus, transition
+from app.infra.models import Auction, Role
+from app.infra.security import Principal
+from app.services.catalog import owned_item
+from app.services.errors import Conflict, Forbidden, NotFound
+
+
+def with_item():
+    """Auctions joined to their item, which carries the seller."""
+    return select(Auction).join(Auction.item).options(contains_eager(Auction.item))
+
+
+def create_auction(
+    session: Session,
+    who: Principal,
+    *,
+    item_id: int,
+    category: str,
+    starting_price: int,
+    min_increment: int,
+    start_time: datetime,
+    end_time: datetime,
+) -> Auction:
+    item = owned_item(session, item_id, who)
+    auction = Auction(
+        item=item,
+        category=category,
+        status=AuctionStatus.SCHEDULED,
+        starting_price=starting_price,
+        min_increment=min_increment,
+        start_time=start_time,
+        end_time=end_time,
+    )
+    session.add(auction)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        raise Conflict("this item already has an auction") from exc
+    return auction
+
+
+def get_auction(session: Session, auction_id: int) -> Auction:
+    auction = session.scalar(with_item().where(Auction.id == auction_id))
+    if auction is None:
+        raise NotFound("auction")
+    return auction
+
+
+def list_auctions(
+    session: Session, *, category: str | None, status: AuctionStatus | None, limit: int
+) -> list[Auction]:
+    query = with_item().order_by(Auction.end_time, Auction.id).limit(limit)
+    if category:
+        query = query.where(Auction.category == category)
+    if status:
+        query = query.where(Auction.status == status)
+    return list(session.scalars(query))
+
+
+def _owned(session: Session, auction_id: int, who: Principal) -> Auction:
+    auction = get_auction(session, auction_id)
+    if auction.item.seller_id != who.user_id and who.role is not Role.ADMIN:
+        raise Forbidden("this auction belongs to another seller")
+    return auction
+
+
+def start(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
+    """Open an auction now, even if its start time has not come."""
+    auction = _owned(session, auction_id, who)
+    auction.status = transition(auction.status, AuctionStatus.LIVE)
+    if now >= auction.end_time:
+        raise Conflict("the end time has already passed")
+    auction.start_time = min(auction.start_time, now)
+    session.commit()
+    return auction
+
+
+def close(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
+    auction = _owned(session, auction_id, who)
+    target = transition(auction.status, AuctionStatus.CLOSED)
+    if now < auction.end_time:
+        raise Conflict("the auction has not ended yet")
+    auction.status = target
+    session.commit()
+    return auction
+
+
+def cancel(session: Session, auction_id: int, who: Principal) -> Auction:
+    auction = _owned(session, auction_id, who)
+    target = transition(auction.status, AuctionStatus.CANCELLED)
+    if auction.status not in BIDDABLE | {AuctionStatus.SCHEDULED}:
+        raise Conflict("a finished auction can only be cancelled through a refund")
+    if auction.current_price is not None and who.role is not Role.ADMIN:
+        raise Conflict("only an admin can cancel an auction that has bids")
+    auction.status = target
+    session.commit()
+    return auction

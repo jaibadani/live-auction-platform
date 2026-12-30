@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.domain.auction import BIDDABLE, AuctionStatus
-from app.domain.bidding import AuctionTerms, Standing, minimum_bid, validate_bid
+from app.domain.bidding import AuctionTerms, Standing, minimum_bid, validate_bid, validate_proxy
 from app.domain.errors import AuctionNotLive, BidTooLow, SellerCannotBid
 
 NOW = datetime(2026, 1, 1, 12, tzinfo=UTC)
@@ -62,3 +62,15 @@ def test_bid_at_the_end_instant_is_too_late():
 def test_seller_cannot_bid_on_own_auction():
     with pytest.raises(SellerCannotBid):
         validate_bid(OPEN, SELLER, 5000, NOW)
+
+
+def test_leader_may_set_a_maximum_at_the_current_price():
+    validate_proxy(WITH_BID, ALICE, 1500, NOW)
+    with pytest.raises(BidTooLow):
+        validate_proxy(WITH_BID, ALICE, 1499, NOW)
+
+
+def test_challenger_maximum_must_cover_the_increment():
+    validate_proxy(WITH_BID, BOB, 1600, NOW)
+    with pytest.raises(BidTooLow):
+        validate_proxy(WITH_BID, BOB, 1599, NOW)

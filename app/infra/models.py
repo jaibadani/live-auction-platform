@@ -1,0 +1,174 @@
+"""Database tables. Money is stored as an integer number of minor units."""
+
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Identity,
+    Index,
+    MetaData,
+    Sequence,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from app.domain.auction import AuctionStatus
+
+
+class Role(StrEnum):
+    BUYER = "buyer"
+    SELLER = "seller"
+    ADMIN = "admin"
+
+
+class HoldStatus(StrEnum):
+    HELD = "held"
+    RELEASED = "released"
+    REFUNDED = "refunded"
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
+    type_annotation_map = {int: BigInteger, datetime: DateTime(timezone=True)}
+
+
+def _enum(kind: type[StrEnum], name: str) -> Enum:
+    """Text plus a CHECK constraint: easier to extend in a migration than a native enum."""
+    return Enum(
+        kind,
+        name=name,
+        native_enum=False,
+        create_constraint=True,
+        length=20,
+        values_callable=lambda e: [m.value for m in e],
+    )
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)  # stored lower-case
+    password_hash: Mapped[str] = mapped_column(Text)
+    role: Mapped[Role] = mapped_column(_enum(Role, "role"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Item(Base):
+    __tablename__ = "items"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    seller_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class Auction(Base):
+    __tablename__ = "auctions"
+    __table_args__ = (
+        CheckConstraint("starting_price > 0", name="starting_price_positive"),
+        CheckConstraint("min_increment > 0", name="min_increment_positive"),
+        CheckConstraint("end_time > start_time", name="ends_after_start"),
+        CheckConstraint(
+            "(current_price IS NULL) = (high_bidder_id IS NULL)", name="price_has_bidder"
+        ),
+        # An item can be listed again only after its previous auction was cancelled.
+        Index(
+            "uq_auctions_item_id_active",
+            "item_id",
+            unique=True,
+            postgresql_where=text("status <> 'cancelled'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
+    category: Mapped[str] = mapped_column(String(50))
+    status: Mapped[AuctionStatus] = mapped_column(_enum(AuctionStatus, "status"))
+    starting_price: Mapped[int]
+    min_increment: Mapped[int]
+    start_time: Mapped[datetime]
+    end_time: Mapped[datetime]
+    # The winning bid, copied here so reading an auction does not scan its bids.
+    current_price: Mapped[int | None]
+    high_bidder_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    item: Mapped[Item] = relationship(lazy="raise")
+
+
+class Bid(Base):
+    """A visible bid. Rows are only ever inserted."""
+
+    __tablename__ = "bids"
+    __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"), index=True)
+    bidder_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    amount: Mapped[int]
+    is_proxy: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime]
+
+
+proxy_priority = Sequence("proxy_priority_seq", metadata=Base.metadata)
+
+
+class ProxyBid(Base):
+    """A user's private maximum for one auction."""
+
+    __tablename__ = "proxy_bids"
+    __table_args__ = (
+        UniqueConstraint("auction_id", "bidder_id"),
+        CheckConstraint("max_amount > 0", name="max_amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"))
+    bidder_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    max_amount: Mapped[int]
+    # Lower wins a tie. A changed maximum takes a new number and loses its old place.
+    priority: Mapped[int]
+
+
+class Wallet(Base):
+    __tablename__ = "wallets"
+    __table_args__ = (CheckConstraint("balance >= 0", name="balance_not_negative"),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    balance: Mapped[int] = mapped_column(default=0)
+
+
+class EscrowHold(Base):
+    """Money taken from the buyer's wallet and not yet given to the seller."""
+
+    __tablename__ = "escrow_holds"
+    __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"), unique=True)
+    wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id"), index=True)
+    amount: Mapped[int]
+    status: Mapped[HoldStatus] = mapped_column(_enum(HoldStatus, "status"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
