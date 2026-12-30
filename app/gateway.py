@@ -11,10 +11,12 @@ import time
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.staticfiles import StaticFiles
 from opentelemetry import trace
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -26,6 +28,7 @@ from app.api import (
     auctions,
     bidding,
     catalog,
+    demo,
     errors,
     escrow,
     live,
@@ -37,6 +40,7 @@ from app.infra.db import get_session
 from app.infra.settings import get_settings
 from app.services.bidding import Overloaded, create_ingest
 from app.services.replies import error_body
+from app.workers.local import LocalWorkers
 
 MODULES: dict[str, APIRouter] = {
     "accounts": accounts.router,
@@ -48,6 +52,9 @@ MODULES: dict[str, APIRouter] = {
     "notifications": notifications.router,
     "search": search.router,
 }
+# Served only when MODULES names them: this one gives play money to anybody who asks.
+OPTIONAL: dict[str, APIRouter] = {"demo": demo.router}
+_WEB = Path(__file__).parent / "web"
 
 _PROBES = {"/healthz", "/readyz"}
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -72,6 +79,18 @@ class RequestId:
             await send(message)
 
         await self._app(scope, receive, send_with_id)
+
+
+class WakeWorkers:
+    """The workers in this process rest while nobody uses it, so that the host can sleep."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket") and scope["path"] not in _PROBES:
+            scope["app"].state.background.wake()
+        await self._app(scope, receive, send)
 
 
 class Admission:
@@ -137,7 +156,10 @@ class Admission:
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.hub = live.create_hub()
     app.state.ingest = create_ingest()
+    app.state.background = LocalWorkers() if get_settings().local_workers else None
     yield
+    if app.state.background:
+        app.state.background.close()
     await app.state.ingest.close()
     await app.state.hub.close()
 
@@ -165,9 +187,11 @@ def create_app() -> FastAPI:
         auction_limit=settings.ingest_auction_active,
     )
     app.add_middleware(RequestId)
+    if settings.local_workers:
+        app.add_middleware(WakeWorkers)
     errors.install(app)
     for name in get_settings().modules or MODULES:
-        app.include_router(MODULES[name])
+        app.include_router((MODULES | OPTIONAL)[name])
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict[str, str]:
@@ -180,4 +204,6 @@ def create_app() -> FastAPI:
         db.execute(text("SELECT 1"))
         return {"status": "ready"}
 
+    if "demo" in settings.modules:
+        app.mount("/", StaticFiles(directory=_WEB, html=True))  # last: it matches every path
     return app

@@ -74,14 +74,21 @@ Seller = Annotated[Principal, Depends(require(Role.SELLER, Role.ADMIN))]
 Admin = Annotated[Principal, Depends(require(Role.ADMIN))]
 
 
+def client_address(request: Request) -> str:
+    if header := get_settings().client_ip_header:
+        return request.headers.get(header, "unknown")[:64]
+    return request.client.host if request.client else "unknown"
+
+
 def _limited_buyer(user: Buyer, request: Request) -> Principal:
     """A buyer who is within the bidding limits.
 
     The address is that of the direct peer. Behind a load balancer, start uvicorn with
-    --forwarded-allow-ips so that it reads X-Forwarded-For from that balancer only.
+    --forwarded-allow-ips so that it reads X-Forwarded-For from that balancer only, or set
+    CLIENT_IP_HEADER to a header that the balancer always overwrites.
     """
     settings = get_settings()
-    address = request.client.host if request.client else "unknown"
+    address = client_address(request)
     wait_ms = RateLimiter(get_redis()).wait_ms(
         Bucket(f"rl:user:{user.user_id}", settings.bid_user_burst, settings.bid_user_per_second),
         Bucket(f"rl:ip:{address}", settings.bid_ip_burst, settings.bid_ip_per_second),

@@ -15,6 +15,7 @@ MAY_USE = {
     "auctions": {"bidding", "catalog"},
     "escrow": {"accounts", "auctions"},
     "notifications": set(),
+    "demo": {"accounts", "auctions", "catalog"},
     "search": set(),
 }
 

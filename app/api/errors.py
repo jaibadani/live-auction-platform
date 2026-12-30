@@ -9,6 +9,7 @@ from app.services.bidding import (
     Overloaded,
 )
 from app.services.errors import (
+    Busy,
     Conflict,
     Forbidden,
     InvalidCredentials,
@@ -24,6 +25,7 @@ STATUS: dict[type[Exception], int] = {
     NotFound: 404,
     Forbidden: 403,
     Conflict: 409,
+    Busy: 503,
     InvalidCredentials: 401,
     KeyReused: 422,
     BidConflict: 503,

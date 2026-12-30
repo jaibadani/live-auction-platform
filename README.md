@@ -58,6 +58,12 @@ scripts/start.sh stop     # stop, and keep the data; "delete" removes the data t
 | Prometheus and alerts | http://localhost:9090 |
 | Traces, one for each bid | http://localhost:16686 |
 
+## Host a small version
+
+One process, Postgres and Redis are enough for a public demo with play money: visitors get a guest
+account and bid against a robot or each other in the browser. Kafka and OpenSearch are left out.
+See [docs/hosting.md](docs/hosting.md).
+
 ## Run it for development
 
 You need Python 3.12 and Docker.
@@ -157,6 +163,7 @@ app/
   services/  use cases: load, apply domain rules, save
   infra/     database, Redis, Kafka, settings, security
   workers/   background processes
+  web/       the page of the public demo
   gateway.py the one entry point in front of the modules
 chaos/       kills the bid sequencer during live auctions
 docker/      one Dockerfile for each service
@@ -177,6 +184,7 @@ tests/
 | Measurements of queries and the cache | [docs/perf.md](docs/perf.md) |
 | Service-level goals and alerts | [docs/slo.md](docs/slo.md) |
 | What to do when something breaks | [docs/runbook.md](docs/runbook.md) |
+| A small public demo | [docs/hosting.md](docs/hosting.md) |
 | Kubernetes | [k8s/README.md](k8s/README.md) |
 | Terraform | [terraform/README.md](terraform/README.md) |
 | Problems found while building | [FAILURE_LOG.md](FAILURE_LOG.md) |

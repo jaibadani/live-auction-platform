@@ -1,9 +1,11 @@
+from uuid import uuid4
+
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.infra.models import Role, User, Wallet
-from app.infra.security import create_token, hash_password, verify_password
+from app.infra.security import Principal, create_token, hash_password, verify_password
 from app.services.errors import Conflict, InvalidCredentials, NotFound
 
 
@@ -17,6 +19,16 @@ def register(session: Session, email: str, password: str, role: Role) -> User:
     session.add(Wallet(user_id=user.id))
     session.commit()
     return user
+
+
+def add_guest(session: Session, role: Role, balance: int = 0) -> Principal:
+    """A user without an email or a password: nobody can log in as them. The caller commits."""
+    user = User(email=f"guest-{uuid4().hex}", password_hash="none", role=role)
+    session.add(user)
+    session.flush()
+    session.add(Wallet(user_id=user.id, balance=balance))
+    session.flush()
+    return Principal(user.id, role)
 
 
 def login(session: Session, email: str, password: str) -> str:

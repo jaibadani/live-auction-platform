@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self'; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'self'">
+<title>Live auction</title>
+<meta name="description" content="Bid against a rival in a live auction, with play money.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <strong>Live auction</strong>
+  <span id="wallet" hidden>Wallet <b id="balance"></b></span>
+</header>
+
+<main>
+  <section id="intro">
+    <h1>Outbid a robot before the clock runs out</h1>
+    <p>You get ₹10,000 of play money and your own 90-second auction. The robot bids
+      against you, up to a maximum that it keeps secret.</p>
+    <button id="play" class="main">Start an auction</button>
+    <p id="intro-note" class="note" role="status"></p>
+  </section>
+
+  <section id="auction" hidden>
+    <div class="lot">
+      <h1 id="title"></h1>
+      <p id="description"></p>
+    </div>
+
+    <div id="board" data-leader="none">
+      <p id="leader" role="status"></p>
+      <p id="price"></p>
+      <p id="time"><span id="clock"></span> <span id="clock-note"></span></p>
+    </div>
+
+    <form id="bidding">
+      <div id="quick"></div>
+      <label for="amount">Your own amount, in rupees</label>
+      <div class="row">
+        <input id="amount" inputmode="decimal" autocomplete="off">
+        <button>Place bid</button>
+      </div>
+      <p id="message" class="note" role="status"></p>
+    </form>
+
+    <div id="result" hidden>
+      <h2 id="outcome"></h2>
+      <ol id="steps" hidden>
+        <li id="step-held">Your money is held, not yet paid</li>
+        <li id="step-shipped">The seller ships</li>
+        <li id="step-paid">You confirm, and the seller is paid</li>
+      </ol>
+      <button id="next" class="main" hidden></button>
+      <button id="again">Start another auction</button>
+    </div>
+
+    <div class="history">
+      <h2>Bids</h2>
+      <ol id="bids"></ol>
+      <p id="no-bids">No bids yet.</p>
+    </div>
+
+    <p id="invite" class="note">Play with somebody else: <button id="copy" type="button">Copy a
+      link to this auction</button></p>
+  </section>
+</main>
+
+<footer>Play money only. A bid in the last 30 seconds adds 30 seconds for everybody.</footer>
+</body>
+</html>

@@ -1,0 +1,76 @@
+/* The color of the board says who leads: yellow is you, brick is somebody else. */
+:root {
+  --ink: #12343b; --soft: #4c666c; --paper: #eef3f3; --card: #fff; --line: #c9d6d7;
+  --you: #ffc145; --other: #b23a2b; --focus: #0b6bcb;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+  background: var(--paper); color: var(--ink);
+  font: 17px/1.5 "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif;
+}
+header, main, footer { width: 100%; max-width: 960px; margin: 0 auto; padding: 16px 20px; }
+header { display: flex; justify-content: space-between; gap: 16px; }
+main { flex: 1; }
+footer { color: var(--soft); font-size: 15px; }
+h1 { font-size: clamp(26px, 5vw, 38px); line-height: 1.15; margin: 0 0 8px; font-weight: 700;
+  text-wrap: balance; }
+h2 { font-size: 19px; margin: 0 0 8px; }
+p { margin: 0; }
+.note { color: var(--soft); font-size: 15px; min-height: 1.5em; }
+#message[data-kind="bad"], #intro-note[data-kind="bad"] { color: var(--other); }
+
+#intro { max-width: 620px; padding: 8vh 0; }
+#intro .main { margin: 24px 0 12px; }
+
+#auction { display: grid; gap: 20px 32px; grid-template-columns: 1.2fr 1fr;
+  grid-template-areas: "lot lot" "board history" "act history" "invite invite"; align-items: start; }
+.lot { grid-area: lot; }
+#board { grid-area: board; }
+#bidding, #result { grid-area: act; }
+.history { grid-area: history; }
+#invite { grid-area: invite; }
+
+#board { padding: 20px 24px; border-radius: 10px; background: var(--ink); color: #fff;
+  transition: background-color .25s, color .25s; }
+#board[data-leader="you"] { background: var(--you); color: var(--ink); }
+#board[data-leader="other"] { background: var(--other); }
+#leader { font-weight: 600; }
+#price { font-size: clamp(56px, 12vw, 92px); line-height: 1.1; font-weight: 700;
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+#clock { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+button, input { font: inherit; min-height: 46px; border-radius: 8px; }
+button { padding: 8px 16px; border: 1px solid var(--ink); background: var(--card);
+  color: var(--ink); font-weight: 600; cursor: pointer; }
+button:hover:not(:disabled) { background: #dfe9ea; }
+button.main, #bidding .row button { background: var(--ink); color: #fff; }
+button.main:hover:not(:disabled), #bidding .row button:hover:not(:disabled) { background: #1f4f59; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--soft);
+  background: var(--card); color: var(--ink); }
+#quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+#quick button { padding: 8px 4px; }
+label { font-size: 15px; }
+.row { display: flex; gap: 8px; margin: 4px 0 8px; }
+#invite button { min-height: 0; padding: 2px 0; border: 0; background: none;
+  text-decoration: underline; }
+
+#result { display: grid; gap: 14px; justify-items: start; }
+#steps { margin: 0; padding-left: 22px; }
+#steps li { color: var(--soft); }
+#steps li.done { color: var(--ink); font-weight: 600; }
+#steps li.done::marker { content: "✓ "; }
+
+#bids { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; }
+#bids li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0;
+  border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#bids li.you span:first-child { font-weight: 700; }
+
+@media (max-width: 700px) {
+  #auction { grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "lot" "board" "act" "history" "invite"; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

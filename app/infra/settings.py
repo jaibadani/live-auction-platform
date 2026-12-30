@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     live_min_interval_ms: int = Field(default=100, ge=0)
     live_resync_seconds: float = Field(default=10, gt=0)
     live_max_watchers: int = Field(default=10_000, ge=1)
+    # Do the background work inside the API process, without Kafka. For one small installation.
+    local_workers: bool = False
+    # The header in which a trusted proxy puts the address of the client. Empty: use the peer.
+    client_ip_header: str = ""
     # Prometheus reads /metrics here, on a port of its own. 0: off.
     metrics_port: int = Field(default=0, ge=0)
     # No default: a guessable signing key would let anyone mint an admin token.
