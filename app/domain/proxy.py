@@ -66,9 +66,10 @@ def resolve(
     ranked = sorted(contenders, key=lambda c: (-c.limit, c.order))
     winner, runner_up = ranked[0], ranked[1] if len(ranked) > 1 else None
 
-    price = max(winner.floor, starting_price)
+    alone = max(winner.floor, starting_price)  # what the winner pays with no competition
+    price = alone
     if runner_up is not None:
-        price = max(price, min(winner.limit, runner_up.limit + min_increment))
+        price = max(alone, min(winner.limit, runner_up.limit + min_increment))
 
     shown = standing.amount if standing else None
     if standing and winner.bidder_id == standing.bidder_id and runner_up is not None:
@@ -77,7 +78,9 @@ def resolve(
             price = max(winner.floor, standing.amount)
 
     plan: list[PlannedBid] = []
-    if runner_up is not None and (shown is None or runner_up.limit > shown):
+    # Show the losing bid only when it is what set the price. A manual bid that jumps far
+    # over a proxy needs no answer from it.
+    if runner_up is not None and price > alone and (shown is None or runner_up.limit > shown):
         if starting_price <= runner_up.limit < price:
             plan.append(_planned(runner_up, runner_up.limit, incoming))
             shown = runner_up.limit
