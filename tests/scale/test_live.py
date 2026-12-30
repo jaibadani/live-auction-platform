@@ -10,6 +10,7 @@ from app.infra.models import Role
 from app.infra.settings import get_settings
 from app.services.bidding import strategy
 from tests.conftest import NOW
+from tests.kafka_tools import eventually
 
 
 @pytest.fixture(autouse=True)
@@ -91,6 +92,7 @@ def test_too_many_watchers(client, make_auction, monkeypatch):
             with pytest.raises(WebSocketDisconnect) as closed:
                 second.receive_text()
     assert closed.value.code == live.TOO_MANY
+    eventually(lambda: client.app.state.hub.watchers == 0)
     with client.websocket_connect(f"/auctions/{auction}/live") as again:
         again.receive_text()  # there is room again
 
