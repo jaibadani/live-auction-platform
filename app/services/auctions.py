@@ -5,9 +5,11 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, contains_eager
 
+from app.domain import events
 from app.domain.auction import BIDDABLE, AuctionStatus, transition
 from app.infra.models import Auction, Bid, Role
 from app.infra.security import Principal
+from app.services import outbox
 from app.services.bidding import get_strategy
 from app.services.catalog import owned_item
 from app.services.errors import Conflict, Forbidden, NotFound
@@ -75,12 +77,11 @@ def list_auctions(
     return to_page(session.scalars(query).all(), limit, "end_time")
 
 
-def _owned(session: Session, auction_id: int, who: Principal) -> Auction:
-    """Load the auction for a change. Bids and other changes wait until we commit."""
-    query = with_item().where(Auction.id == auction_id).with_for_update(of=Auction)
-    auction = session.scalar(query)
-    if auction is None:
-        raise NotFound("auction")
+def _owned(session: Session, auction_id: int, who: Principal, *, lock: bool = True) -> Auction:
+    """Load the auction. With `lock`, bids and other changes wait until we commit."""
+    if lock:
+        session.execute(select(Auction.id).where(Auction.id == auction_id).with_for_update())
+    auction = get_auction(session, auction_id)
     if auction.item.seller_id != who.user_id and who.role is not Role.ADMIN:
         raise Forbidden("this auction belongs to another seller")
     return auction
@@ -105,10 +106,10 @@ def close(session: Session, auction_id: int, who: Principal, now: datetime) -> A
         if now < auction.end_time:
             raise Conflict("the auction has not ended yet")
 
-    return _finish(session, auction_id, who, AuctionStatus.CLOSED, check)
+    return _finish(session, auction_id, who, AuctionStatus.CLOSED, check, now)
 
 
-def cancel(session: Session, auction_id: int, who: Principal) -> Auction:
+def cancel(session: Session, auction_id: int, who: Principal, now: datetime) -> Auction:
     def check(auction: Auction) -> None:
         transition(auction.status, AuctionStatus.CANCELLED)
         if auction.status not in BIDDABLE | {AuctionStatus.SCHEDULED}:
@@ -116,7 +117,7 @@ def cancel(session: Session, auction_id: int, who: Principal) -> Auction:
         if auction.current_price is not None and who.role is not Role.ADMIN:
             raise Conflict("only an admin can cancel an auction that has bids")
 
-    return _finish(session, auction_id, who, AuctionStatus.CANCELLED, check)
+    return _finish(session, auction_id, who, AuctionStatus.CANCELLED, check, now)
 
 
 def _finish(
@@ -125,10 +126,13 @@ def _finish(
     who: Principal,
     target: AuctionStatus,
     check: Callable[[Auction], None],
+    now: datetime,
 ) -> Auction:
     """Stop the bidding and fix the result."""
-    # Refuse a request that is not allowed before it interrupts anybody's bidding.
-    check(_owned(session, auction_id, who))
+    # Refuse a request that is not allowed before it interrupts anybody's bidding. No lock
+    # here: with the Lua strategy, bids hold shared locks that overlap without a gap, and we
+    # would wait for as long as people keep bidding. `exclusive` stops the bids first.
+    check(_owned(session, auction_id, who, lock=False))
     session.rollback()
     with get_strategy().exclusive(auction_id):
         auction = _owned(session, auction_id, who)
@@ -144,5 +148,16 @@ def _finish(
             auction.high_bidder_id, auction.current_price = top
         auction.status = target
         auction.version += 1
+        if target is AuctionStatus.CLOSED:
+            event = events.auction_closed(
+                auction_id,
+                seller_id=auction.item.seller_id,
+                winner_id=auction.high_bidder_id,
+                amount=auction.current_price,
+                at=now,
+            )
+        else:
+            event = events.auction_cancelled(auction_id, now)
+        outbox.add(session, event)
         session.commit()
     return auction

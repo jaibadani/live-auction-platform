@@ -15,10 +15,11 @@ dependencies = [
   "pyjwt>=2.15",
   "argon2-cffi>=25.1",
   "redis>=8.2",
+  "confluent-kafka>=2.16",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2", "pytest-repeat>=0.9", "httpx>=0.29", "ruff>=0.17"]
+dev = ["pytest>=9.2", "pytest-repeat>=0.9", "pytest-timeout>=2.4", "httpx>=0.29", "ruff>=0.17"]
 
 [build-system]
 requires = ["setuptools>=80"]
@@ -31,6 +32,7 @@ include = ["app*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+timeout = 60  # a deadlock should fail a test, not hang the run
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 
 [tool.ruff]

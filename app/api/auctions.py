@@ -57,8 +57,8 @@ def close(auction_id: int, user: Seller, db: Db, now: Now) -> AuctionOut:
 
 
 @router.post("/{auction_id}/cancel")
-def cancel(auction_id: int, user: Seller, db: Db) -> AuctionOut:
-    return auctions.cancel(db, auction_id, user)
+def cancel(auction_id: int, user: Seller, db: Db, now: Now) -> AuctionOut:
+    return auctions.cancel(db, auction_id, user, now)
 
 
 @router.post("/{auction_id}/bids", status_code=201, response_model=BidResultOut)

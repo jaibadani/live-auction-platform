@@ -166,3 +166,30 @@ connections, three times. Amounts were spread from 1,000 to 20,900 in steps of 1
   reason the other two strategies exist. See `docs/concurrency.md`.
 - **Lesson:** latency changes behaviour. Slow replies do not only delay bids, they make most of
   them useless.
+
+## Tier 4
+
+### 4.1 An auction that could not be closed while people were bidding
+
+- **Symptom:** the test that cancels an auction during a storm of bids hung. The cancellation had
+  been waiting for a row lock for 68 seconds, while bids went on normally. The same test had
+  passed many times in Tier 3.
+- **Interleaving:** (Lua strategy)
+
+  | Bid A | Bid B | Cancel |
+  | --- | --- | --- |
+  | takes a shared lock on the auction row | | |
+  | | | asks for the exclusive lock and waits for A |
+  | | takes a shared lock too | |
+  | commits | | now has to wait for B |
+  | next bid takes a shared lock | commits | now has to wait for the next bid, and so on |
+
+- **Cause:** lock starvation, not a deadlock. With this strategy, saving a bid takes shared locks
+  on the auction row, and shared locks do not wait for each other. The cancellation checked its
+  permissions with a locking read before it stopped new bids, so there was never a gap. Tier 4
+  made each bid's transaction a little longer by adding the outbox insert, and the gaps
+  disappeared.
+- **Fix:** the permission check reads without a lock. Only after bids are stopped in Redis does
+  the cancellation take the row lock.
+- **Lesson:** the bug was in Tier 3 already and only needed slightly longer transactions to
+  appear. When readers share a lock, a writer needs a way to stop new readers first.

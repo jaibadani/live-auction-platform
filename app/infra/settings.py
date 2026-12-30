@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=10, ge=1)
     db_max_overflow: int = Field(default=20, ge=0)
     redis_url: str = "redis://localhost:6379/0"
+    kafka_bootstrap: str = "localhost:9092"
+    # Put in front of every topic, group and transaction name. Tests use it to stay apart.
+    kafka_prefix: str = ""
     item_cache_enabled: bool = True  # turned off only to measure what the cache gains
     item_cache_ttl_seconds: int = Field(default=60, ge=10)
     bid_strategy: Literal["pessimistic", "optimistic", "lua"] = "pessimistic"

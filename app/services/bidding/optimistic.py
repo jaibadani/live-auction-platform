@@ -11,7 +11,7 @@ from app.infra.clock import Clock
 from app.infra.models import Auction
 from app.services import idempotency
 from app.services.bidding.errors import BidConflict
-from app.services.bidding.store import auction_values, read_state, write_bids
+from app.services.bidding.store import auction_values, read_state, write_bids, write_events
 from app.services.replies import Reply, decided, rejected
 
 
@@ -73,6 +73,8 @@ class OptimisticStrategy:
                 )
                 if won.rowcount == 0:
                     raise _LostRace
-                return decided(command, decision, write_bids(session, command, decision, now))
+                ids = write_bids(session, command, decision, now)
+                write_events(session, command, decision, now)
+                return decided(command, decision, ids)
 
             return idempotency.run(session, command, key, handle)

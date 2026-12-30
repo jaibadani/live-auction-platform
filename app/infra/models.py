@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
+from uuid import UUID
 
 from sqlalchemy import (
     JSON,
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Identity,
     Index,
     MetaData,
+    Sequence,
     String,
     Text,
     UniqueConstraint,
@@ -200,3 +202,26 @@ class IdempotencyKey(Base):
     status_code: Mapped[int | None]
     body: Mapped[dict | None] = mapped_column(JSON)  # not JSONB: it would reorder the fields
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+
+
+outbox_batch = Sequence("outbox_batch_seq", metadata=Base.metadata)
+
+
+class OutboxEvent(Base):
+    """An event waiting to be published, or already published."""
+
+    __tablename__ = "outbox"
+    __table_args__ = (
+        # Small, because it holds only what the relay still has to do.
+        Index("ix_outbox_unpublished", "id", postgresql_where=text("published_at IS NULL")),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(unique=True)
+    topic: Mapped[str] = mapped_column(String(100))
+    key: Mapped[str] = mapped_column(String(100))  # events with one key stay in order
+    type: Mapped[str] = mapped_column(String(100))
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime]
+    batch_id: Mapped[int | None]  # set when the relay takes the event
+    published_at: Mapped[datetime | None]

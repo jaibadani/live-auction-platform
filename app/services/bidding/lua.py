@@ -41,18 +41,23 @@ from app.infra.clock import Clock
 from app.infra.models import Auction, Bid
 from app.services import idempotency
 from app.services.bidding.errors import BidConflict, BiddingUnavailable
-from app.services.bidding.store import auction_values, read_state, write_bids
+from app.services.bidding.store import (
+    auction_values,
+    read_state,
+    write_bids,
+    write_events,
+)
 from app.services.replies import Reply, decided, rejected
 
 _STATE_TTL = 86_400  # seconds since the last accepted bid
 _FENCE_TTL = 10  # a closing process that dies must not block the auction for longer
 
 # KEYS[1] state. ARGV: bidder, amount, now, anti-sniping window (both in microseconds).
-# Returns {'ok', field, value, ...}, {'low', minimum}, {'missing'} or {'slow'}.
+# Returns {'ok', previous leader, field, value, ...}, {'low', minimum}, {'missing'} or {'slow'}.
 _PLACE = """
 local key, bidder, amount, now = KEYS[1], ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3])
 local s = redis.call('HMGET', key, 'status', 'end', 'seller', 'leader_max', 'price',
-                     'starting', 'increment')
+                     'starting', 'increment', 'leader')
 if not s[1] then return {'missing'} end
 if (s[1] ~= 'live' and s[1] ~= 'extended') or bidder == s[3] or s[4] ~= ''
    or now >= tonumber(s[2]) - tonumber(ARGV[4]) then
@@ -64,7 +69,7 @@ if amount < minimum then return {'low', minimum} end
 redis.call('HSET', key, 'price', ARGV[2], 'leader', bidder)
 redis.call('HINCRBY', key, 'sequence', 1)
 redis.call('HINCRBY', key, 'version', 1)
-return {'ok', unpack(redis.call('HGETALL', key))}
+return {'ok', s[8], unpack(redis.call('HGETALL', key))}
 """
 
 # ARGV: expected version ('' for "must not exist"), ttl, then fields and values.
@@ -183,11 +188,13 @@ class LuaStrategy:
             if verdict == "missing":
                 raise _Reload
             if verdict == "ok":
-                state = _parse(dict(zip(rest[::2], rest[1::2], strict=True)))
+                previous, *fields = rest
+                state = _parse(dict(zip(fields[::2], fields[1::2], strict=True)))
                 bid = SequencedBid(
                     state.last_sequence, command.bidder_id, command.amount, is_proxy=False
                 )
-                return Decision(state, (bid,), new_max=None)
+                leader = int(previous) if previous else None
+                return Decision(state, (bid,), new_max=None, previous_leader=leader)
 
         fields = self._redis.hgetall(key)
         if not fields:
@@ -223,6 +230,7 @@ class LuaStrategy:
             )
             if status not in BIDDABLE:
                 raise _Reload
+        write_events(session, command, decision, now)
         return decided(command, decision, ids)
 
     def _load(self, command: BidCommand, clock: Clock) -> Reply | None:
