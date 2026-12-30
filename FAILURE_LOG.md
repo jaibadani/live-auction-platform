@@ -39,3 +39,11 @@ Each entry has: **Symptom**, **Cause**, **Fix**, **Lesson**.
 - **Fix:** the create and drop statements are written by hand in `0001_core_schema.py`.
 - **Lesson:** a generated migration is a draft. Tests build their database by running the
   migrations, not `create_all()`, so a gap like this would fail there.
+
+### 1.4 `git push origin tier-1` was refused
+
+- **Symptom:** `error: src refspec tier-1 matches more than one`.
+- **Cause:** the branch and the tag for a tier have the same name.
+- **Fix:** push with full names: `git push origin refs/heads/tier-1 refs/tags/tier-1`.
+- **Lesson:** a branch and a tag may share a name, but every command that takes a short name
+  then has to guess.
