@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api import accounts, auctions, bidding, catalog, errors, escrow, live, notifications
 from app.infra.settings import get_settings
+from app.services.bidding import create_ingest
 
 MODULES: dict[str, APIRouter] = {
     "accounts": accounts.router,
@@ -53,7 +54,9 @@ class RequestId:
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.hub = live.create_hub()
+    app.state.ingest = create_ingest()
     yield
+    await app.state.ingest.close()
     await app.state.hub.close()
 
 

@@ -1,6 +1,7 @@
 """Helpers for tests that read real Kafka topics."""
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -45,6 +46,6 @@ def eventually(check: Callable[[], bool], timeout: float = 20) -> None:
         time.sleep(0.05)
 
 
-def start_worker(module: str) -> subprocess.Popen:
+def start_worker(module: str, **env: str) -> subprocess.Popen:
     """Start a worker in its own process, with the settings of this test session."""
-    return subprocess.Popen([sys.executable, "-m", f"app.workers.{module}"])
+    return subprocess.Popen([sys.executable, "-m", f"app.workers.{module}"], env=os.environ | env)

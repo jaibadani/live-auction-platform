@@ -15,6 +15,8 @@ from app.services.replies import Reply
 
 class BidStrategy(Protocol):
     name: str
+    # How many bids on one auction are worth running at the same time.
+    width: int
 
     def execute(self, command: BidCommand, clock: Clock, key: str | None = None) -> Reply:
         """Apply the command once. The strategy owns its transactions.
@@ -29,9 +31,13 @@ class BidStrategy(Protocol):
         ...
 
 
-@lru_cache
 def get_strategy(name: str | None = None) -> BidStrategy:
     """All processes that share a database must use the same strategy."""
+    return _build(name or get_settings().bid_strategy)
+
+
+@lru_cache
+def _build(name: str) -> BidStrategy:
     from app.services.bidding.lua import LuaStrategy
     from app.services.bidding.optimistic import OptimisticStrategy
     from app.services.bidding.pessimistic import PessimisticStrategy
@@ -42,7 +48,7 @@ def get_strategy(name: str | None = None) -> BidStrategy:
         extension=timedelta(seconds=settings.anti_snipe_extension_seconds),
         max_total=timedelta(seconds=settings.anti_snipe_max_total_seconds),
     )
-    match name or settings.bid_strategy:
+    match name:
         case "pessimistic":
             return PessimisticStrategy(sessions, sniping)
         case "optimistic":

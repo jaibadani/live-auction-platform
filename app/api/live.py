@@ -46,9 +46,8 @@ async def watch(socket: WebSocket, auction_id: int) -> None:
         while (await socket.receive())["type"] != "websocket.disconnect":
             pass  # watchers have nothing to say
     finally:
+        hub.leave(room)
         sender.cancel()
-        await asyncio.gather(sender, return_exceptions=True)
-        await hub.leave(room)
 
 
 async def _send(socket: WebSocket, room: Room) -> None:

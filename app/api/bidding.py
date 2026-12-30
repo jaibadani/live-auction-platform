@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Header
 from fastapi.responses import JSONResponse
 
-from app.api.deps import ClockDep, Cursor, Db, Limit, LimitedBuyer
+from app.api.deps import ClockDep, Cursor, Db, IngestDep, Limit, LimitedBuyer
 from app.api.schemas import BidIn, BidPage, BidResultOut, ProxyIn
 from app.domain.placement import BidCommand
 from app.services import bidding
@@ -14,28 +14,30 @@ IdempotencyKey = Annotated[str | None, Header(min_length=1, max_length=255)]
 
 
 @router.post("/{auction_id}/bids", status_code=201, response_model=BidResultOut)
-def bid(
+async def bid(
     auction_id: int,
     body: BidIn,
     user: LimitedBuyer,
+    ingest: IngestDep,
     clock: ClockDep,
     idempotency_key: IdempotencyKey = None,
 ) -> JSONResponse:
     """Send an Idempotency-Key to make a retry safe: the same key gives the same reply."""
     command = BidCommand(auction_id, user.user_id, body.amount)
-    return _respond(bidding.get_strategy().execute(command, clock, idempotency_key))
+    return _respond(await ingest.submit(command, clock, idempotency_key))
 
 
 @router.put("/{auction_id}/proxy-bid", response_model=BidResultOut)
-def proxy_bid(
+async def proxy_bid(
     auction_id: int,
     body: ProxyIn,
     user: LimitedBuyer,
+    ingest: IngestDep,
     clock: ClockDep,
     idempotency_key: IdempotencyKey = None,
 ) -> JSONResponse:
     command = BidCommand(auction_id, user.user_id, body.max_amount, is_proxy=True)
-    return _respond(bidding.get_strategy().execute(command, clock, idempotency_key))
+    return _respond(await ingest.submit(command, clock, idempotency_key))
 
 
 def _respond(reply: Reply) -> JSONResponse:

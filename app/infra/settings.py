@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     item_cache_enabled: bool = True  # turned off only to measure what the cache gains
     item_cache_ttl_seconds: int = Field(default=60, ge=10)
     bid_strategy: Literal["pessimistic", "optimistic", "lua"] = "pessimistic"
+    # "direct": this process handles the bids. "kafka": the sequencer worker does.
+    ingest_mode: Literal["direct", "kafka"] = "direct"
+    ingest_workers: int = Field(default=16, ge=1)
+    ingest_capacity: int = Field(default=1000, ge=1)  # bids waiting in one process
+    ingest_auction_capacity: int = Field(default=200, ge=1)  # of these, for one auction
+    ingest_reply_seconds: float = Field(default=5, gt=0)  # how long to wait for the sequencer
     # A bid in the last `window` seconds adds `extension` seconds, up to `max_total` in all.
     anti_snipe_window_seconds: int = Field(default=30, ge=0)
     anti_snipe_extension_seconds: int = Field(default=30, ge=0)

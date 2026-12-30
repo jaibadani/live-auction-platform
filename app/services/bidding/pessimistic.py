@@ -16,6 +16,7 @@ class PessimisticStrategy:
     """Lock the auction row, then read, decide and write while nobody else can."""
 
     name = "pessimistic"
+    width = 1  # more would only wait for each other
 
     def __init__(
         self, sessions: sessionmaker[Session], sniping: AntiSniping = AntiSniping()

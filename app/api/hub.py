@@ -51,6 +51,7 @@ class Hub:
         self._resync_seconds = resync_seconds
         self._rooms: dict[int, Room] = {}
         self._tasks: list[asyncio.Task] = []
+        self._closing: set[asyncio.Task] = set()
         self.watchers = 0
 
     async def join(self, auction_id: int) -> Room | None:
@@ -67,22 +68,30 @@ class Hub:
             # A thousand watchers who arrive together share one query.
             await asyncio.shield(room.ready)
         except BaseException:
-            await self.leave(room)
+            self.leave(room)
             raise
         if room.version < 0:
-            await self.leave(room)
+            self.leave(room)
             return None
         return room
 
-    async def leave(self, room: Room) -> None:
+    def leave(self, room: Room) -> None:
+        """Not a coroutine: it must also work while the caller is being cancelled."""
         room.watchers -= 1
         self.watchers -= 1
         if room.watchers == 0 and self._rooms.get(room.auction_id) is room:
             del self._rooms[room.auction_id]
-            try:
-                await self._pubsub.unsubscribe(live.channel(room.auction_id))
-            except RedisError:
-                pass  # an update for a room that is gone is ignored
+            task = asyncio.create_task(self._unsubscribe(room.auction_id))
+            self._closing.add(task)  # asyncio itself keeps only a weak reference
+            task.add_done_callback(self._closing.discard)
+
+    async def _unsubscribe(self, auction_id: int) -> None:
+        if auction_id in self._rooms:
+            return  # somebody came back in the meantime
+        try:
+            await self._pubsub.unsubscribe(live.channel(auction_id))
+        except RedisError:
+            pass  # an update for a room that is gone is ignored
 
     async def close(self) -> None:
         for task in self._tasks:

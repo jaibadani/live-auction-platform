@@ -2,7 +2,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.domain.errors import DomainError
-from app.services.bidding import BidConflict, BiddingUnavailable
+from app.services.bidding import (
+    BidConflict,
+    BiddingUnavailable,
+    OutcomeUnknown,
+    Overloaded,
+)
 from app.services.errors import (
     Conflict,
     Forbidden,
@@ -22,6 +27,8 @@ STATUS: dict[type[Exception], int] = {
     KeyReused: 422,
     BidConflict: 503,
     BiddingUnavailable: 503,
+    Overloaded: 503,
+    OutcomeUnknown: 504,
     ServiceError: 400,
 }
 
