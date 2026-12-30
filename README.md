@@ -11,7 +11,7 @@ decoupling, scale, and operations.
 | 1 | Model and logic | done |
 | 2 | Single-service performance | done |
 | 3 | Concurrency and consistency | done |
-| 4 | Decoupling | not started |
+| 4 | Decoupling | done |
 | 5 | Scale | not started |
 | 6 | Operate | not started |
 
@@ -20,13 +20,22 @@ decoupling, scale, and operations.
 You need Python 3.12 and Docker.
 
 ```bash
-docker compose up -d --wait     # Postgres and Redis
+docker compose up -d --wait     # Postgres, Redis and Kafka
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -e '.[dev]'
 cp .env.example .env            # then set JWT_SECRET: openssl rand -hex 32
 alembic upgrade head
 echo 'a-long-password' | python -m app.cli create-admin admin@example.com
 uvicorn app.main:app --reload   # API docs at http://localhost:8000/docs
+```
+
+The background work runs in four more processes, each in its own terminal:
+
+```bash
+python -m app.workers.relay       # events from the database to Kafka
+python -m app.workers.notifier    # outbid alerts
+python -m app.workers.escrow      # hold, release and refund money
+python -m app.workers.scheduler   # open and close auctions on time
 ```
 
 ## Test it
@@ -41,6 +50,12 @@ because a race may not show up every time:
 
 ```bash
 pytest tests/concurrency -q --count=5
+```
+
+The event and money tests kill workers and lose answers on purpose:
+
+```bash
+pytest tests/outbox tests/notify tests/saga -q
 ```
 
 These tests use their own Postgres database (`auction_test`) and Redis database (15). Set
@@ -59,6 +74,9 @@ These tests use their own Postgres database (`auction_test`) and Redis database 
 - Bidding is limited per user and per IP address. Over the limit, the reply is 429 with
   `Retry-After`. If Redis is down, the limit is off and bidding goes on.
 - A bid in the last 30 seconds extends the auction by 30 seconds, by at most 10 minutes in all.
+- When an auction closes, the winner's money is held. The seller gets it when the buyer confirms
+  the delivery, or 14 days after shipping. The buyer gets it back after a dispute, or if the
+  seller does not ship within 7 days.
 - Sellers cannot bid on their own auctions. Only an admin can cancel an auction with bids.
 
 ## Layout
@@ -68,9 +86,12 @@ app/
   api/       HTTP routes and request/response schemas
   domain/    pure rules: no I/O, no framework imports
   services/  use cases: load, apply domain rules, save
-  infra/     database, settings, security
+  infra/     database, Redis, Kafka, settings, security
+  workers/   background processes
+  gateway.py the one entry point in front of the modules
 tests/
 ```
 
 How parallel bids are handled, with a benchmark of the three strategies, is in
-[docs/concurrency.md](docs/concurrency.md). Measurements are in [docs/perf.md](docs/perf.md). Problems found while building are recorded in [FAILURE_LOG.md](FAILURE_LOG.md).
+[docs/concurrency.md](docs/concurrency.md). Events, modules and the escrow saga are in
+[docs/decoupling.md](docs/decoupling.md). Measurements are in [docs/perf.md](docs/perf.md). Problems found while building are recorded in [FAILURE_LOG.md](FAILURE_LOG.md).

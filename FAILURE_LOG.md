@@ -193,3 +193,45 @@ connections, three times. Amounts were spread from 1,000 to 20,900 in steps of 1
   the cancellation take the row lock.
 - **Lesson:** the bug was in Tier 3 already and only needed slightly longer transactions to
   appear. When readers share a lock, a writer needs a way to stop new readers first.
+
+### 4.2 Every repeated event looked new
+
+- **Symptom:** the test that delivers one event twice failed. The user got one notification, as
+  they should, but the function reported two.
+- **Cause:** the code counted inserted rows with `rowcount`. For an insert through the ORM,
+  SQLAlchemy reports -1, which means "unknown", and `bool(-1)` is true.
+- **Fix:** `INSERT ... ON CONFLICT DO NOTHING RETURNING id`. A returned id means the row is new.
+- **Lesson:** the escrow decides in the same way whether a saga is new, so it uses `RETURNING`
+  too.
+
+### 4.3 An item without bids could never be sold again
+
+- **Symptom:** found when auctions began to close by themselves. An auction that ended without a
+  bid stays `closed`, and the rule "one active auction per item" counted it as active.
+- **Fix:** the unique index leaves out closed auctions that have no price.
+
+### 4.4 The failure paths of the escrow saga
+
+Each path below has a test in `tests/saga/test_failures.py`. After every test, a check adds up all
+wallets and all held money, and the sum must not have changed.
+
+| # | What goes wrong | What would happen without care | What happens |
+| --- | --- | --- | --- |
+| 1 | The buyer has too little money | the auction waits forever | saga fails, auction cancelled, item free again |
+| 2 | The hold fails before it moves money | the sale is lost | retried |
+| 3 | The hold works but the answer is lost | the retry takes the money twice | the hold is recognised and not repeated |
+| 4 | The hold keeps failing | the money may be stuck in escrow | refund, whether or not it was taken |
+| 5 | A slow hold arrives after its own refund | money is taken for a cancelled sale | the refund left a mark, so the hold is refused |
+| 6 | The buyer disputes, before or after shipping | | refund; shipping is refused from then on |
+| 7 | The buyer disputes after confirming | both sides get the money | refused |
+| 8 | The release keeps failing | giving up would refund a sale that was confirmed | retried forever, flagged for a person |
+| 9 | The release is refused for good | the money stays in escrow | refund |
+| 10 | The refund fails | the buyer loses the money | retried forever, flagged for a person |
+| 11 | The worker dies after paying, before saving | the step is lost or done twice | the claim runs out, the step is repeated and changes nothing |
+| 12 | A slow worker saves its result after another one took over | an old state overwrites a newer one | the version differs, so the result is dropped |
+| 13 | The close event arrives twice | two holds | one saga per auction |
+| 14 | The seller never ships | the money is held forever | refund after 7 days |
+| 15 | The buyer never answers | the seller is never paid | release after 14 days |
+
+Known gap: if the close event itself becomes a dead letter, no saga starts until somebody replays
+it with `python -m app.workers.escrow --replay-dead-letters`.
