@@ -309,6 +309,8 @@ it with `python -m app.workers.escrow --replay-dead-letters`.
   the full 50 ms unless it gets all 100, so a single bid always waited. The tests of Tier 5 only
   checked that the answers were right.
 - **Fix:** wait for one bid, then take whatever else is there. The median fell to 13 ms.
+- **Lesson:** measure each step from the start. Nothing was wrong enough to fail a test, and the first
+  dashboard showed it at once.
 
 ### 6.2 Growing made the alert service crash
 
@@ -328,6 +330,7 @@ it with `python -m app.workers.escrow --replay-dead-letters`.
 - **Fix:** this error is expected while the group changes. The consumer logs it and goes on. A new
   test lets consumers join and leave under load. It failed three times out of three before the fix.
 - **Damage:** none to the data, since handling an event twice was already safe. Alerts were late.
+- **Lesson:** scale a system under load before trusting that it scales. One consumer never shows this.
 
 ### 6.3 A hundred watchers never saw the end
 
@@ -337,6 +340,7 @@ it with `python -m app.workers.escrow --replay-dead-letters`.
   payment was so quick that the newest state was already `paid`.
 - **Fix:** the test, and the description for people who write a client, now say that every status
   other than `live` and `extended` means that the auction is over.
+- **Lesson:** a client that waits for one exact state will miss it when only the newest state is sent.
 
 ### 6.4 The lag that never went to zero
 
@@ -346,3 +350,4 @@ it with `python -m app.workers.escrow --replay-dead-letters`.
   mark counts as one message on each of the 12 partitions, and no consumer ever reads it.
 - **Fix:** none needed in the code. The threshold for scaling is far above that, and the dashboard
   and the runbook explain it. Scaling to zero by lag would not work for these two.
+- **Lesson:** know what a healthy value looks like before setting an alert on it.
