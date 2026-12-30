@@ -4,6 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -98,6 +99,9 @@ class Auction(Base):
             unique=True,
             postgresql_where=text("status <> 'cancelled'"),
         ),
+        # `id` is last in each paging index so that rows with equal times keep a fixed order.
+        Index("ix_auctions_category_end_time", "category", "end_time", "id"),
+        Index("ix_auctions_end_time", "end_time", "id"),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
@@ -120,10 +124,13 @@ class Bid(Base):
     """A visible bid. Rows are only ever inserted."""
 
     __tablename__ = "bids"
-    __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount_positive"),
+        Index("ix_bids_auction_id_created_at", "auction_id", "created_at", "id"),
+    )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
-    auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"), index=True)
+    auction_id: Mapped[int] = mapped_column(ForeignKey("auctions.id"))
     bidder_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     amount: Mapped[int]
     is_proxy: Mapped[bool] = mapped_column(default=False)
@@ -172,3 +179,17 @@ class EscrowHold(Base):
     status: Mapped[HoldStatus] = mapped_column(_enum(HoldStatus, "status"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class IdempotencyKey(Base):
+    """The reply to one request, kept so that a retry gets the same reply."""
+
+    __tablename__ = "idempotency_keys"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    # Both are null only inside the transaction that is handling the request.
+    status_code: Mapped[int | None]
+    body: Mapped[dict | None] = mapped_column(JSON)  # not JSONB: it would reorder the fields
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)

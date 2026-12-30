@@ -1,19 +1,26 @@
+import math
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.infra.cache import Cache
 from app.infra.clock import Clock, get_clock
 from app.infra.db import get_session
 from app.infra.models import Role
+from app.infra.ratelimit import Bucket, RateLimiter
+from app.infra.redis import get_redis
 from app.infra.security import Principal, read_token
+from app.infra.settings import get_settings
 
+# Dependencies that do no I/O are `async`: FastAPI would run a plain function in a worker
+# thread, and each hop costs more than the work done here.
 _bearer = HTTPBearer(auto_error=False)
 
 
-def current_user(
+async def current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Principal:
     principal = read_token(credentials.credentials) if credentials else None
@@ -29,7 +36,7 @@ def current_user(
 def require(*roles: Role):
     """Allow only the given roles. Admin is not implied: list it where it is meant."""
 
-    def check(user: Annotated[Principal, Depends(current_user)]) -> Principal:
+    async def check(user: Annotated[Principal, Depends(current_user)]) -> Principal:
         if user.role not in roles:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "your role cannot do this")
         return user
@@ -37,13 +44,43 @@ def require(*roles: Role):
     return check
 
 
-def _now(clock: Annotated[Clock, Depends(get_clock)]) -> datetime:
+async def _now(clock: Annotated[Clock, Depends(get_clock)]) -> datetime:
     return clock()
 
 
+async def get_item_cache() -> Cache:
+    settings = get_settings()
+    return Cache(get_redis(), settings.item_cache_ttl_seconds, enabled=settings.item_cache_enabled)
+
+
 Db = Annotated[Session, Depends(get_session)]
+ItemCache = Annotated[Cache, Depends(get_item_cache)]
 Now = Annotated[datetime, Depends(_now)]
 AnyUser = Annotated[Principal, Depends(current_user)]
 Buyer = Annotated[Principal, Depends(require(Role.BUYER))]
 Seller = Annotated[Principal, Depends(require(Role.SELLER, Role.ADMIN))]
 Admin = Annotated[Principal, Depends(require(Role.ADMIN))]
+
+
+def _limited_buyer(user: Buyer, request: Request) -> Principal:
+    """A buyer who is within the bidding limits.
+
+    The address is that of the direct peer. Behind a load balancer, start uvicorn with
+    --forwarded-allow-ips so that it reads X-Forwarded-For from that balancer only.
+    """
+    settings = get_settings()
+    address = request.client.host if request.client else "unknown"
+    wait_ms = RateLimiter(get_redis()).wait_ms(
+        Bucket(f"rl:user:{user.user_id}", settings.bid_user_burst, settings.bid_user_per_second),
+        Bucket(f"rl:ip:{address}", settings.bid_ip_burst, settings.bid_ip_per_second),
+    )
+    if wait_ms:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "too many bids; slow down",
+            headers={"Retry-After": str(math.ceil(wait_ms / 1000))},
+        )
+    return user
+
+
+LimitedBuyer = Annotated[Principal, Depends(_limited_buyer)]

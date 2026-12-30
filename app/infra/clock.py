@@ -8,6 +8,6 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def get_clock() -> Clock:
+async def get_clock() -> Clock:
     """FastAPI dependency, overridden in tests to control time."""
     return utcnow

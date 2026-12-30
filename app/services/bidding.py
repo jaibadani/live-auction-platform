@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.domain.auction import AuctionStatus, transition
@@ -10,6 +10,7 @@ from app.domain.errors import OutbidByProxy
 from app.domain.proxy import PlannedBid, Proxy, resolve
 from app.infra.models import Auction, Bid, ProxyBid, proxy_priority
 from app.services.auctions import get_auction
+from app.services.pagination import Page, decode, to_page
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,12 +39,13 @@ def terms_of(auction: Auction) -> AuctionTerms:
 def place_bid(
     session: Session, auction_id: int, bidder_id: int, amount: int, now: datetime
 ) -> BidResult:
+    """Place a bid by hand. The caller commits, also when OutbidByProxy is raised: the
+    refused bid still pushed the leader's proxy up."""
     auction = get_auction(session, auction_id)
     _open_if_due(auction, now)
     terms = terms_of(auction)
     validate_bid(terms, bidder_id, amount, now)
     result = _settle(session, auction, terms, bidder_id, now, Standing(bidder_id, amount))
-    session.commit()
     if result.bid_id is None:
         raise OutbidByProxy(result.current_price)
     return result
@@ -52,6 +54,7 @@ def place_bid(
 def set_proxy(
     session: Session, auction_id: int, bidder_id: int, max_amount: int, now: datetime
 ) -> BidResult:
+    """Set or change a private maximum. The caller commits."""
     auction = get_auction(session, auction_id)
     _open_if_due(auction, now)
     terms = terms_of(auction)
@@ -69,9 +72,7 @@ def set_proxy(
     session.add(proxy)
     session.flush()
 
-    result = _settle(session, auction, terms, bidder_id, now)
-    session.commit()
-    return result
+    return _settle(session, auction, terms, bidder_id, now)
 
 
 def _open_if_due(auction: Auction, now: datetime) -> None:
@@ -120,13 +121,15 @@ def _settle(
     )
 
 
-def bid_history(session: Session, auction_id: int, limit: int) -> list[Bid]:
+def bid_history(session: Session, auction_id: int, limit: int, cursor: str | None) -> Page[Bid]:
+    """Newest bids come first."""
     get_auction(session, auction_id)
-    return list(
-        session.scalars(
-            select(Bid)
-            .where(Bid.auction_id == auction_id)
-            .order_by(Bid.created_at.desc(), Bid.id.desc())
-            .limit(limit)
-        )
+    query = (
+        select(Bid)
+        .where(Bid.auction_id == auction_id)
+        .order_by(Bid.created_at.desc(), Bid.id.desc())
+        .limit(limit + 1)
     )
+    if cursor:
+        query = query.where(tuple_(Bid.created_at, Bid.id) < decode(cursor))
+    return to_page(session.scalars(query).all(), limit, "created_at")

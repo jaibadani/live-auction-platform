@@ -115,8 +115,9 @@ class AuctionOut(Out):
     high_bidder_id: int | None
 
 
-class AuctionPage(BaseModel):
+class AuctionPage(Out):
     items: list[AuctionOut]
+    next_cursor: str | None
 
 
 class BidIn(BaseModel):
@@ -142,5 +143,6 @@ class BidOut(Out):
     created_at: datetime
 
 
-class BidPage(BaseModel):
+class BidPage(Out):
     items: list[BidOut]
+    next_cursor: str | None
